@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="astg_blue">#4FA3F7</color>
+    <color name="astg_blue_dark">#0D47A1</color>
+    <color name="ic_launcher_background">#0D47A1</color>
+    <color name="astg_surface">#121212</color>
+    <color name="astg_pill">#1E1E1E</color>
+    <color name="astg_text_secondary">#B3FFFFFF</color>
+</resources>
