@@ -8,4 +8,8 @@
         android:id="@+id/nav_search"
         android:icon="@drawable/ic_search"
         android:title="@string/nav_search" />
+    <item
+        android:id="@+id/nav_library"
+        android:icon="@drawable/ic_library"
+        android:title="@string/nav_library" />
 </menu>

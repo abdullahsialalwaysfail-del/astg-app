@@ -4,14 +4,15 @@ import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.StreamingService;
+import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.kiosk.KioskInfo;
 import org.schabi.newpipe.extractor.kiosk.KioskList;
 import org.schabi.newpipe.extractor.search.SearchInfo;
+import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -21,54 +22,82 @@ public final class Engine {
     private Engine() { }
 
     /** Trending videos (YouTube default kiosk). */
-    public static List<StreamInfoItem> trending() throws Exception {
+    public static List<VideoEntry> trending() throws Exception {
         final StreamingService yt = ServiceList.YouTube;
         final KioskList kioskList = yt.getKioskList();
         final String kioskId = kioskList.getDefaultKioskId();
         final String url = kioskList.getListLinkHandlerFactoryByType(kioskId)
                 .fromId(kioskId).getUrl();
         final KioskInfo info = KioskInfo.getInfo(yt, url);
-        return new ArrayList<>(info.getRelatedItems());
+        final List<VideoEntry> out = new ArrayList<>();
+        for (final StreamInfoItem item : info.getRelatedItems()) {
+            out.add(VideoEntry.from(item));
+        }
+        return out;
     }
 
     /** Search videos. */
-    public static List<StreamInfoItem> search(final String query) throws Exception {
+    public static List<VideoEntry> search(final String query) throws Exception {
         final StreamingService yt = ServiceList.YouTube;
         final SearchInfo info = SearchInfo.getInfo(yt, yt.getSearchQHFactory()
                 .fromQuery(query, Collections.emptyList(), ""));
-        final List<StreamInfoItem> out = new ArrayList<>();
+        final List<VideoEntry> out = new ArrayList<>();
         for (final InfoItem item : info.getRelatedItems()) {
             if (item instanceof StreamInfoItem) {
-                out.add((StreamInfoItem) item);
+                out.add(VideoEntry.from((StreamInfoItem) item));
             }
         }
         return out;
     }
 
-    /** Finds a playable url for a video page url. */
-    public static String resolvePlayableUrl(final String videoUrl) throws Exception {
-        final StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl);
+    /** Loads everything about one video (streams, description, related videos). */
+    public static StreamInfo load(final String videoUrl) throws Exception {
+        return StreamInfo.getInfo(ServiceList.YouTube, videoUrl);
+    }
 
-        VideoStream best = null;
-        int bestRes = -1;
+    /** Streams that contain video and audio together, best quality first. */
+    public static List<VideoStream> muxed(final StreamInfo info) {
+        final List<VideoStream> out = new ArrayList<>();
         for (final VideoStream stream : info.getVideoStreams()) {
-            if (!stream.isUrl()) {
+            if (stream.isUrl()) {
+                out.add(stream);
+            }
+        }
+        Collections.sort(out, (a, b) -> height(b) - height(a));
+        return out;
+    }
+
+    /** The audio stream with the highest bitrate. */
+    public static AudioStream bestAudio(final StreamInfo info) {
+        AudioStream best = null;
+        for (final AudioStream audio : info.getAudioStreams()) {
+            if (!audio.isUrl()) {
                 continue;
             }
-            final int res = parseResolution(stream.getResolution());
-            if (res > bestRes) {
-                bestRes = res;
-                best = stream;
+            if (best == null || audio.getAverageBitrate() > best.getAverageBitrate()) {
+                best = audio;
             }
         }
-        if (best != null) {
-            return best.getContent();
+        return best;
+    }
+
+    /** Related videos shown under the player. */
+    public static List<VideoEntry> related(final StreamInfo info) {
+        final List<VideoEntry> out = new ArrayList<>();
+        for (final InfoItem item : info.getRelatedItems()) {
+            if (item instanceof StreamInfoItem) {
+                out.add(VideoEntry.from((StreamInfoItem) item));
+            }
         }
-        final String hls = info.getHlsUrl();
-        if (hls != null && !hls.isEmpty()) {
-            return hls;
-        }
-        throw new IOException("No playable stream found for this video");
+        return out;
+    }
+
+    public static int height(final VideoStream stream) {
+        return parseResolution(stream.getResolution());
+    }
+
+    public static String suffix(final MediaFormat format, final String fallback) {
+        return format == null ? fallback : format.getSuffix();
     }
 
     /** Picks a medium sized image url from the engine's image list. */

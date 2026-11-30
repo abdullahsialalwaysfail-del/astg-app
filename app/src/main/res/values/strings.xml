@@ -7,4 +7,23 @@
     <string name="search_hint_message">Search for videos</string>
     <string name="nothing_found">Nothing found</string>
     <string name="error_prefix">Something went wrong: %1$s</string>
+    <string name="nav_library">Library</string>
+    <string name="saved">Saved</string>
+    <string name="history">History</string>
+    <string name="library_saved_empty">No saved videos yet. Open a video and tap Save.</string>
+    <string name="library_history_empty">No history yet</string>
+    <string name="download">Download</string>
+    <string name="quality">Quality</string>
+    <string name="save">Save</string>
+    <string name="share">Share</string>
+    <string name="audio_mode">Audio only</string>
+    <string name="video_mode">Video</string>
+    <string name="up_next">Up next</string>
+    <string name="auto_quality">Auto (best)</string>
+    <string name="no_streams">No playable stream found for this video</string>
+    <string name="download_started">Download started. Check your notifications and the Downloads/ASTG folder.</string>
+    <string name="download_video">Video %1$s (%2$s)</string>
+    <string name="download_audio">Audio only, %1$s (%2$s)</string>
+    <string name="saved_toast">Saved to your library</string>
+    <string name="removed_toast">Removed from your library</string>
 </resources>

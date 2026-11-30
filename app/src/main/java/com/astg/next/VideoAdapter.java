@@ -12,29 +12,25 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 
-import org.schabi.newpipe.extractor.stream.StreamInfoItem;
-import org.schabi.newpipe.extractor.stream.StreamType;
-
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** Big YouTube-style video cards. */
 public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.Holder> {
 
     /** Called when a card is tapped. */
     public interface OnVideoClick {
-        void onVideo(StreamInfoItem item);
+        void onVideo(VideoEntry item);
     }
 
-    private final List<StreamInfoItem> items = new ArrayList<>();
+    private final List<VideoEntry> items = new ArrayList<>();
     private final OnVideoClick listener;
 
     public VideoAdapter(final OnVideoClick listener) {
         this.listener = listener;
     }
 
-    public void setItems(final List<StreamInfoItem> newItems) {
+    public void setItems(final List<VideoEntry> newItems) {
         items.clear();
         items.addAll(newItems);
         notifyDataSetChanged();
@@ -49,24 +45,24 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.Holder
 
     @Override
     public void onBindViewHolder(@NonNull final Holder holder, final int position) {
-        final StreamInfoItem item = items.get(position);
-        holder.title.setText(item.getName());
+        final VideoEntry item = items.get(position);
+        holder.title.setText(item.title);
         holder.subtitle.setText(subtitle(item));
 
-        if (item.getStreamType() == StreamType.LIVE_STREAM) {
+        if (item.live) {
             holder.duration.setText("LIVE");
             holder.duration.setVisibility(View.VISIBLE);
-        } else if (item.getDuration() > 0) {
-            holder.duration.setText(formatDuration(item.getDuration()));
+        } else if (item.durationSec > 0) {
+            holder.duration.setText(Fmt.duration(item.durationSec));
             holder.duration.setVisibility(View.VISIBLE);
         } else {
             holder.duration.setVisibility(View.GONE);
         }
 
         final ColorDrawable placeholder = new ColorDrawable(0xFF1A1A1A);
-        Glide.with(holder.thumb).load(Engine.pickImage(item.getThumbnails()))
+        Glide.with(holder.thumb).load(item.thumb)
                 .placeholder(placeholder).centerCrop().into(holder.thumb);
-        Glide.with(holder.avatar).load(Engine.pickImage(item.getUploaderAvatars()))
+        Glide.with(holder.avatar).load(item.avatar)
                 .placeholder(placeholder).centerCrop().into(holder.avatar);
 
         holder.itemView.setOnClickListener(v -> listener.onVideo(item));
@@ -77,16 +73,16 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.Holder
         return items.size();
     }
 
-    private static String subtitle(final StreamInfoItem item) {
+    private static String subtitle(final VideoEntry item) {
         final StringBuilder sb = new StringBuilder();
-        if (item.getUploaderName() != null) {
-            sb.append(item.getUploaderName());
+        if (item.uploader != null) {
+            sb.append(item.uploader);
         }
-        if (item.getViewCount() >= 0) {
-            append(sb, formatCount(item.getViewCount()) + " views");
+        if (item.views >= 0) {
+            append(sb, Fmt.count(item.views) + " views");
         }
-        if (item.getTextualUploadDate() != null) {
-            append(sb, item.getTextualUploadDate());
+        if (item.dateText != null && !item.dateText.isEmpty()) {
+            append(sb, item.dateText);
         }
         return sb.toString();
     }
@@ -96,27 +92,6 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.Holder
             sb.append(" \u2022 ");
         }
         sb.append(text);
-    }
-
-    private static String formatCount(final long count) {
-        if (count >= 1_000_000_000L) {
-            return String.format(Locale.US, "%.1fB", count / 1_000_000_000.0);
-        } else if (count >= 1_000_000L) {
-            return String.format(Locale.US, "%.1fM", count / 1_000_000.0);
-        } else if (count >= 1_000L) {
-            return String.format(Locale.US, "%.1fK", count / 1_000.0);
-        }
-        return String.valueOf(count);
-    }
-
-    private static String formatDuration(final long seconds) {
-        final long h = seconds / 3600;
-        final long m = (seconds % 3600) / 60;
-        final long s = seconds % 60;
-        if (h > 0) {
-            return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
-        }
-        return String.format(Locale.US, "%d:%02d", m, s);
     }
 
     /** View holder for one card. */
