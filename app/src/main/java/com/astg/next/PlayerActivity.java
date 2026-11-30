@@ -378,10 +378,10 @@ public class PlayerActivity extends AppCompatActivity {
         Glide.with(channelAvatar).load(entry.avatar).centerCrop().into(channelAvatar);
 
         final Description desc = loaded.getDescription();
-        if (desc != null && desc.getContent() != null && !desc.getContent().isEmpty()) {
-            descriptionView.setText(desc.getType() == Description.HTML
-                    ? Html.fromHtml(desc.getContent(), Html.FROM_HTML_MODE_LEGACY)
-                    : desc.getContent());
+        if (desc != null && desc.content() != null && !desc.content().isEmpty()) {
+            descriptionView.setText(desc.type() == Description.Type.HTML
+                    ? Html.fromHtml(desc.content(), Html.FROM_HTML_MODE_LEGACY)
+                    : desc.content());
             descriptionView.setVisibility(View.VISIBLE);
         } else {
             descriptionView.setVisibility(View.GONE);

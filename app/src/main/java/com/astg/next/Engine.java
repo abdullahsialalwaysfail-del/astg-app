@@ -146,10 +146,20 @@ public final class Engine {
     }
 
     private static int preference(final VideoStream stream) {
-        final String codec = stream.getCodec();
+        final String codec = codecOf(stream);
         final boolean h264 = codec != null && codec.startsWith("avc");
         final boolean mp4 = stream.getFormat() == MediaFormat.MPEG_4;
         return (h264 ? 0 : 2) + (mp4 ? 0 : 1);
+    }
+
+    /** Codec name if the engine provides it (looked up safely). */
+    private static String codecOf(final VideoStream stream) {
+        try {
+            final Object codec = stream.getClass().getMethod("getCodec").invoke(stream);
+            return codec == null ? null : codec.toString();
+        } catch (final Exception e) {
+            return null;
+        }
     }
 
     public static AudioStream bestAudio(final StreamInfo info) {
@@ -184,8 +194,8 @@ public final class Engine {
             }
             final Description d = c.getCommentText();
             out.add(new CommentEntry(c.getUploaderName(), pickImage(c.getUploaderAvatars()),
-                    d == null ? "" : d.getContent(),
-                    d != null && d.getType() == Description.HTML,
+                    d == null ? "" : d.content(),
+                    d != null && d.type() == Description.Type.HTML,
                     c.getLikeCount(), c.getTextualUploadDate()));
         }
         return out;

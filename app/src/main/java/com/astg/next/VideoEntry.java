@@ -2,6 +2,7 @@ package com.astg.next;
 
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.schabi.newpipe.extractor.localization.DateWrapper;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
@@ -44,8 +45,16 @@ public final class VideoEntry {
         return new VideoEntry(info.getUrl(), info.getName(), info.getUploaderName(),
                 Engine.pickImage(info.getThumbnails()),
                 Engine.pickImage(info.getUploaderAvatars()),
-                info.getTextualUploadDate(), info.getDuration(), info.getViewCount(),
+                dateText(info), info.getDuration(), info.getViewCount(),
                 info.getStreamType() == StreamType.LIVE_STREAM);
+    }
+
+    private static String dateText(final StreamInfo info) {
+        final DateWrapper date = info.getUploadDate();
+        if (date == null) {
+            return null;
+        }
+        return date.offsetDateTime().toLocalDate().toString();
     }
 
     /** Fills in uploader name and avatar when the list did not provide them. */
