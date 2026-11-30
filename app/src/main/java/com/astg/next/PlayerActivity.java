@@ -2,7 +2,10 @@ package com.astg.next;
 
 import android.Manifest;
 import android.app.DownloadManager;
+import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -11,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.text.Html;
 import android.view.View;
@@ -33,12 +37,9 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 import com.google.android.exoplayer2.ExoPlayer;
-import com.google.android.exoplayer2.MediaItem;
 import com.google.android.exoplayer2.PlaybackException;
 import com.google.android.exoplayer2.Player;
-import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
 import com.google.android.exoplayer2.ui.StyledPlayerView;
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -48,15 +49,35 @@ import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Video page: player on top, details and actions below. Fullscreen = landscape. */
+/** Video page: player on top, details below. Playback runs in PlaybackService. */
 public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_TITLE = "title";
     private static final int REQ_STORAGE = 7;
+    private static final int AUTO_MAX_HEIGHT = 720;
+
+    /** One playable quality. audioUrl is null for streams that already contain audio. */
+    private static final class Option {
+        final String label;
+        final int height;
+        final String videoUrl;
+        final String audioUrl;
+
+        Option(final String label, final int height, final String videoUrl,
+               final String audioUrl) {
+            this.label = label;
+            this.height = height;
+            this.videoUrl = videoUrl;
+            this.audioUrl = audioUrl;
+        }
+    }
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -70,18 +91,26 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView metaView;
     private TextView channelName;
     private TextView descriptionView;
+    private TextView commentsHeader;
     private ImageView channelAvatar;
     private MaterialButton btnSave;
     private MaterialButton btnAudio;
     private MaterialButton btnDownload;
     private MaterialButton btnQuality;
     private MaterialButton btnShare;
+    private MaterialButton btnSubscribe;
     private VideoAdapter relatedAdapter;
+    private CommentAdapter commentAdapter;
 
+    private PlaybackService service;
+    private boolean bound;
+    private boolean started;
     private ExoPlayer player;
+
     private StreamInfo info;
     private VideoEntry entry;
     private List<VideoStream> muxed = new ArrayList<>();
+    private List<Option> options = new ArrayList<>();
     private AudioStream bestAudio;
     private int selectedHeight = -1;
     private boolean audioOnly;
@@ -89,6 +118,36 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean landscape;
     private Insets bars = Insets.NONE;
     private Runnable pendingDownload;
+
+    private final Player.Listener playerListener = new Player.Listener() {
+        @Override
+        public void onPlaybackStateChanged(final int state) {
+            progress.setVisibility(state == Player.STATE_BUFFERING
+                    ? View.VISIBLE : View.GONE);
+        }
+
+        @Override
+        public void onPlayerError(@NonNull final PlaybackException error) {
+            progress.setVisibility(View.GONE);
+            Toast.makeText(PlayerActivity.this, String.valueOf(error.getMessage()),
+                    Toast.LENGTH_LONG).show();
+        }
+    };
+
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(final ComponentName name, final IBinder binder) {
+            service = ((PlaybackService.LocalBinder) binder).getService();
+            attachPlayer();
+            maybeStart();
+        }
+
+        @Override
+        public void onServiceDisconnected(final ComponentName name) {
+            detachPlayer();
+            service = null;
+        }
+    };
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
@@ -106,11 +165,13 @@ public class PlayerActivity extends AppCompatActivity {
         channelName = findViewById(R.id.channelName);
         channelAvatar = findViewById(R.id.channelAvatar);
         descriptionView = findViewById(R.id.description);
+        commentsHeader = findViewById(R.id.commentsHeader);
         btnSave = findViewById(R.id.btnSave);
         btnAudio = findViewById(R.id.btnAudio);
         btnDownload = findViewById(R.id.btnDownload);
         btnQuality = findViewById(R.id.btnQuality);
         btnShare = findViewById(R.id.btnShare);
+        btnSubscribe = findViewById(R.id.btnSubscribe);
 
         titleView.setText(getIntent().getStringExtra(EXTRA_TITLE));
         setActionsEnabled(false);
@@ -132,11 +193,18 @@ public class PlayerActivity extends AppCompatActivity {
         relatedList.setLayoutManager(new LinearLayoutManager(this));
         relatedList.setAdapter(relatedAdapter);
 
+        final RecyclerView commentsList = findViewById(R.id.commentsList);
+        commentAdapter = new CommentAdapter();
+        commentsList.setLayoutManager(new LinearLayoutManager(this));
+        commentsList.setAdapter(commentAdapter);
+
         btnDownload.setOnClickListener(v -> showDownloadDialog());
         btnQuality.setOnClickListener(v -> showQualityDialog());
         btnSave.setOnClickListener(v -> toggleSave());
         btnShare.setOnClickListener(v -> share());
         btnAudio.setOnClickListener(v -> toggleAudioOnly());
+        btnSubscribe.setOnClickListener(v -> toggleSubscribe());
+        findViewById(R.id.channelRow).setOnClickListener(v -> openChannel());
         descriptionView.setOnClickListener(v -> {
             descExpanded = !descExpanded;
             descriptionView.setMaxLines(descExpanded ? Integer.MAX_VALUE : 4);
@@ -159,6 +227,129 @@ public class PlayerActivity extends AppCompatActivity {
         });
     }
 
+    // ---------- service / player ----------
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        final Intent intent = new Intent(this, PlaybackService.class);
+        startService(intent);
+        bound = bindService(intent, connection, BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (bound) {
+            detachPlayer();
+            unbindService(connection);
+            bound = false;
+            service = null;
+        }
+        started = false;
+    }
+
+    private void attachPlayer() {
+        player = service.getPlayer();
+        player.addListener(playerListener);
+        playerView.setPlayer(player);
+        progress.setVisibility(player.getPlaybackState() == Player.STATE_BUFFERING
+                ? View.VISIBLE : View.GONE);
+    }
+
+    private void detachPlayer() {
+        if (player != null) {
+            player.removeListener(playerListener);
+        }
+        playerView.setPlayer(null);
+        player = null;
+    }
+
+    private void maybeStart() {
+        if (info == null || service == null || started) {
+            return;
+        }
+        started = true;
+        if (info.getUrl().equals(service.getNowUrl())) {
+            return; // already playing this video (we came back from the background)
+        }
+        playSelected(0);
+    }
+
+    private void playSelected(final long positionMs) {
+        final Option option = chooseOption();
+        if (option == null || service == null) {
+            progress.setVisibility(View.GONE);
+            Toast.makeText(this, R.string.no_streams, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Intent open = new Intent(this, PlayerActivity.class)
+                .putExtra(EXTRA_URL, info.getUrl())
+                .putExtra(EXTRA_TITLE, entry.title)
+                .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        final PendingIntent pending = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        service.play(info.getUrl(), entry.title, entry.uploader, pending,
+                option.videoUrl, option.audioUrl, positionMs);
+    }
+
+    private void restartKeepingPosition() {
+        playSelected(player != null ? player.getCurrentPosition() : 0);
+    }
+
+    private List<Option> buildOptions() {
+        final List<Option> out = new ArrayList<>();
+        final Set<Integer> heights = new HashSet<>();
+        if (bestAudio != null) {
+            for (final VideoStream s : Engine.videoOnly(info)) {
+                final int h = Engine.height(s);
+                if (h > 0 && heights.add(h)) {
+                    out.add(new Option(h + "p", h, s.getContent(), bestAudio.getContent()));
+                }
+            }
+        }
+        for (final VideoStream s : muxed) {
+            final int h = Engine.height(s);
+            if (h > 0 && heights.add(h)) {
+                out.add(new Option(h + "p", h, s.getContent(), null));
+            }
+        }
+        Collections.sort(out, (a, b) -> b.height - a.height);
+        return out;
+    }
+
+    private Option chooseOption() {
+        if (audioOnly && bestAudio != null) {
+            return new Option("audio", 0, bestAudio.getContent(), null);
+        }
+        if (!options.isEmpty()) {
+            if (selectedHeight > 0) {
+                for (final Option o : options) {
+                    if (o.height == selectedHeight) {
+                        return o;
+                    }
+                }
+            }
+            for (final Option o : options) {
+                if (o.height <= AUTO_MAX_HEIGHT) {
+                    return o;
+                }
+            }
+            return options.get(options.size() - 1);
+        }
+        final String hls = info.getHlsUrl();
+        if (hls != null && !hls.isEmpty()) {
+            return new Option("live", 0, hls, null);
+        }
+        if (bestAudio != null) {
+            return new Option("audio", 0, bestAudio.getContent(), null);
+        }
+        return null;
+    }
+
+    // ---------- loaded data ----------
+
     private void onLoaded(final StreamInfo loaded) {
         if (isDestroyed()) {
             return;
@@ -167,6 +358,7 @@ public class PlayerActivity extends AppCompatActivity {
         entry = VideoEntry.from(loaded);
         muxed = Engine.muxed(loaded);
         bestAudio = Engine.bestAudio(loaded);
+        options = buildOptions();
         Library.addHistory(this, entry);
 
         titleView.setText(entry.title);
@@ -197,8 +389,27 @@ public class PlayerActivity extends AppCompatActivity {
 
         relatedAdapter.setItems(Engine.related(loaded));
         updateSaveButton();
+        updateSubscribeButton();
         setActionsEnabled(true);
-        startPlayback(0);
+        maybeStart();
+        loadComments(loaded.getUrl());
+    }
+
+    private void loadComments(final String url) {
+        io.execute(() -> {
+            try {
+                final List<CommentEntry> comments = Engine.comments(url);
+                ui.post(() -> {
+                    if (isDestroyed() || comments.isEmpty()) {
+                        return;
+                    }
+                    commentAdapter.setItems(comments);
+                    commentsHeader.setVisibility(View.VISIBLE);
+                });
+            } catch (final Exception e) {
+                // comments are optional: ignore when they are off or fail
+            }
+        });
     }
 
     // ---------- layout / orientation ----------
@@ -237,81 +448,6 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- playback ----------
-
-    private String chooseUrl() {
-        if (audioOnly && bestAudio != null) {
-            return bestAudio.getContent();
-        }
-        if (!muxed.isEmpty()) {
-            VideoStream chosen = null;
-            if (selectedHeight > 0) {
-                for (final VideoStream v : muxed) {
-                    if (Engine.height(v) == selectedHeight) {
-                        chosen = v;
-                        break;
-                    }
-                }
-            }
-            if (chosen == null) {
-                chosen = muxed.get(0);
-            }
-            return chosen.getContent();
-        }
-        final String hls = info.getHlsUrl();
-        if (hls != null && !hls.isEmpty()) {
-            return hls;
-        }
-        if (bestAudio != null) {
-            return bestAudio.getContent();
-        }
-        return null;
-    }
-
-    private void startPlayback(final long positionMs) {
-        final String url = chooseUrl();
-        if (url == null) {
-            progress.setVisibility(View.GONE);
-            Toast.makeText(this, R.string.no_streams, Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (player == null) {
-            createPlayer();
-        }
-        player.setMediaItem(MediaItem.fromUri(url), positionMs);
-        player.prepare();
-        player.setPlayWhenReady(true);
-    }
-
-    private void createPlayer() {
-        final DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(AstgDownloader.USER_AGENT)
-                .setAllowCrossProtocolRedirects(true);
-        player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
-                .build();
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onPlaybackStateChanged(final int state) {
-                progress.setVisibility(state == Player.STATE_BUFFERING
-                        ? View.VISIBLE : View.GONE);
-            }
-
-            @Override
-            public void onPlayerError(@NonNull final PlaybackException error) {
-                progress.setVisibility(View.GONE);
-                Toast.makeText(PlayerActivity.this, String.valueOf(error.getMessage()),
-                        Toast.LENGTH_LONG).show();
-            }
-        });
-        playerView.setPlayer(player);
-    }
-
-    private void restartKeepingPosition() {
-        final long position = player != null ? player.getCurrentPosition() : 0;
-        startPlayback(position);
-    }
-
     // ---------- actions ----------
 
     private void setActionsEnabled(final boolean enabled) {
@@ -320,23 +456,23 @@ public class PlayerActivity extends AppCompatActivity {
         btnSave.setEnabled(enabled);
         btnShare.setEnabled(enabled);
         btnAudio.setEnabled(enabled);
+        btnSubscribe.setEnabled(enabled);
     }
 
     private void showQualityDialog() {
-        if (muxed.isEmpty()) {
+        if (options.isEmpty()) {
             Toast.makeText(this, R.string.no_streams, Toast.LENGTH_SHORT).show();
             return;
         }
         final List<String> labels = new ArrayList<>();
         labels.add(getString(R.string.auto_quality));
-        for (final VideoStream s : muxed) {
-            labels.add(Engine.height(s) + "p  \u2022  "
-                    + Engine.suffix(s.getFormat(), "mp4"));
+        for (final Option o : options) {
+            labels.add(o.label);
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.quality)
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    selectedHeight = which == 0 ? -1 : Engine.height(muxed.get(which - 1));
+                    selectedHeight = which == 0 ? -1 : options.get(which - 1).height;
                     audioOnly = false;
                     updateAudioButton();
                     restartKeepingPosition();
@@ -371,6 +507,37 @@ public class PlayerActivity extends AppCompatActivity {
     private void updateSaveButton() {
         btnSave.setText(entry != null && Library.isSaved(this, entry.url)
                 ? R.string.saved : R.string.save);
+    }
+
+    private ChannelEntry channelEntry() {
+        return new ChannelEntry(info.getUploaderUrl(), entry.uploader, entry.avatar);
+    }
+
+    private void toggleSubscribe() {
+        if (info == null || info.getUploaderUrl() == null) {
+            return;
+        }
+        final boolean now = Library.toggleSub(this, channelEntry());
+        updateSubscribeButton();
+        Toast.makeText(this, now ? R.string.subscribed_toast : R.string.unsubscribed_toast,
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateSubscribeButton() {
+        final boolean subscribed = info != null && info.getUploaderUrl() != null
+                && Library.isSubscribed(this, info.getUploaderUrl());
+        btnSubscribe.setText(subscribed ? R.string.subscribed : R.string.subscribe);
+    }
+
+    private void openChannel() {
+        if (info == null || info.getUploaderUrl() == null) {
+            return;
+        }
+        final Intent intent = new Intent(this, ChannelActivity.class);
+        intent.putExtra(ChannelActivity.EXTRA_URL, info.getUploaderUrl());
+        intent.putExtra(ChannelActivity.EXTRA_NAME, entry.uploader);
+        intent.putExtra(ChannelActivity.EXTRA_AVATAR, entry.avatar);
+        startActivity(intent);
     }
 
     private void share() {
@@ -470,30 +637,17 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private static String safeName(final String title) {
-        String name = title == null ? "video" : title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        String name = title == null ? "video"
+                : title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         if (name.isEmpty()) {
             name = "video";
         }
         return name.length() > 80 ? name.substring(0, 80) : name;
     }
 
-    // ---------- lifecycle ----------
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        if (player != null) {
-            player.pause();
-        }
-    }
-
     @Override
     protected void onDestroy() {
         super.onDestroy();
         io.shutdownNow();
-        if (player != null) {
-            player.release();
-            player = null;
-        }
     }
 }

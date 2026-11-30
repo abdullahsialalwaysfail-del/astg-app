@@ -26,4 +26,12 @@
     <string name="download_audio">Audio only, %1$s (%2$s)</string>
     <string name="saved_toast">Saved to your library</string>
     <string name="removed_toast">Removed from your library</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="subscribed_toast">Subscribed</string>
+    <string name="unsubscribed_toast">Unsubscribed</string>
+    <string name="subs">Subscriptions</string>
+    <string name="subs_empty">No subscriptions yet. Open a video and tap Subscribe.</string>
+    <string name="comments">Comments</string>
+    <string name="playback_channel">Playback</string>
 </resources>

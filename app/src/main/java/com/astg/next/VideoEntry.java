@@ -48,6 +48,14 @@ public final class VideoEntry {
                 info.getStreamType() == StreamType.LIVE_STREAM);
     }
 
+    /** Fills in uploader name and avatar when the list did not provide them. */
+    public VideoEntry withUploader(final String name, final String avatarUrl) {
+        final boolean noName = uploader == null || uploader.isEmpty();
+        final boolean noAvatar = avatar == null || avatar.isEmpty();
+        return new VideoEntry(url, title, noName ? name : uploader, thumb,
+                noAvatar ? avatarUrl : avatar, dateText, durationSec, views, live);
+    }
+
     public JSONObject toJson() throws JSONException {
         final JSONObject o = new JSONObject();
         o.put("url", url);

@@ -1,6 +1,9 @@
 package com.astg.next;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -16,34 +19,49 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Home (trending), search and library, with a bottom bar. */
+/** Home (categories), search and library (saved, history, subscriptions). */
 public class MainActivity extends AppCompatActivity {
     private static final int TAB_HOME = 0;
     private static final int TAB_SEARCH = 1;
     private static final int TAB_LIBRARY = 2;
+    private static final int REQ_NOTIFICATIONS = 11;
 
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private VideoAdapter adapter;
     private RecyclerView list;
+    private SwipeRefreshLayout swipe;
     private ProgressBar progress;
     private TextView message;
     private EditText searchInput;
     private MaterialButtonToggleGroup libraryToggle;
+    private View chipsScroll;
+    private ChipGroup chipGroup;
 
-    private List<VideoEntry> homeItems;
+    private final Map<String, List<VideoEntry>> kioskCache = new HashMap<>();
+    private List<String> kioskIds;
+    private String currentKiosk;
+    private boolean buildingChips;
+
     private List<VideoEntry> searchItems;
+    private String lastQuery;
     private int tab = TAB_HOME;
+    private int loadToken;
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
@@ -59,15 +77,21 @@ public class MainActivity extends AppCompatActivity {
         });
 
         list = findViewById(R.id.list);
+        swipe = findViewById(R.id.swipe);
         progress = findViewById(R.id.progress);
         message = findViewById(R.id.message);
         searchInput = findViewById(R.id.searchInput);
         libraryToggle = findViewById(R.id.libraryToggle);
+        chipsScroll = findViewById(R.id.chipsScroll);
+        chipGroup = findViewById(R.id.homeChips);
         final BottomNavigationView nav = findViewById(R.id.bottomNav);
 
         adapter = new VideoAdapter(this::openVideo);
         list.setLayoutManager(new LinearLayoutManager(this));
         list.setAdapter(adapter);
+        swipe.setColorSchemeResources(R.color.astg_blue);
+        swipe.setProgressBackgroundColorSchemeResource(R.color.astg_pill);
+        swipe.setOnRefreshListener(this::refresh);
 
         searchInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -88,6 +112,17 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        chipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (buildingChips || checkedIds.isEmpty()) {
+                return;
+            }
+            final View chip = group.findViewById(checkedIds.get(0));
+            currentKiosk = (String) chip.getTag();
+            if (tab == TAB_HOME) {
+                loadKiosk(false);
+            }
+        });
+
         nav.setOnItemSelectedListener(item -> {
             final int id = item.getItemId();
             if (id == R.id.nav_home) {
@@ -101,7 +136,17 @@ public class MainActivity extends AppCompatActivity {
             return true;
         });
 
+        askNotificationPermission();
         updateTabUi();
+    }
+
+    private void askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_NOTIFICATIONS);
+        }
     }
 
     @Override
@@ -114,6 +159,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateTabUi() {
         searchInput.setVisibility(tab == TAB_LIBRARY ? View.GONE : View.VISIBLE);
+        chipsScroll.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
         libraryToggle.setVisibility(tab == TAB_LIBRARY ? View.VISIBLE : View.GONE);
         if (tab == TAB_HOME) {
             showHome();
@@ -124,19 +170,41 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void showHome() {
-        if (homeItems != null) {
-            show(homeItems, R.string.nothing_found);
-            return;
+    private void refresh() {
+        swipe.setRefreshing(false);
+        if (tab == TAB_HOME) {
+            loadKiosk(true);
+        } else if (tab == TAB_SEARCH) {
+            if (lastQuery != null) {
+                doSearch(lastQuery);
+            }
+        } else {
+            showLibrary();
         }
+    }
+
+    // ---------- home ----------
+
+    private void showHome() {
+        if (kioskIds == null) {
+            loadKioskIds();
+        } else {
+            loadKiosk(false);
+        }
+    }
+
+    private void loadKioskIds() {
+        final int token = ++loadToken;
         setLoading(true);
         io.execute(() -> {
             try {
-                final List<VideoEntry> result = Engine.trending();
+                final List<String> ids = Engine.kioskIds();
                 ui.post(() -> {
-                    homeItems = result;
-                    if (tab == TAB_HOME) {
-                        show(result, R.string.nothing_found);
+                    kioskIds = ids;
+                    currentKiosk = ids.get(0);
+                    buildChips();
+                    if (token == loadToken) {
+                        loadKiosk(false);
                     }
                 });
             } catch (final Exception e) {
@@ -144,6 +212,55 @@ public class MainActivity extends AppCompatActivity {
             }
         });
     }
+
+    private void buildChips() {
+        buildingChips = true;
+        chipGroup.removeAllViews();
+        for (final String id : kioskIds) {
+            final Chip chip = (Chip) getLayoutInflater()
+                    .inflate(R.layout.item_chip, chipGroup, false);
+            chip.setId(View.generateViewId());
+            chip.setTag(id);
+            chip.setText(Engine.kioskTitle(id));
+            chipGroup.addView(chip);
+            if (id.equals(currentKiosk)) {
+                chip.setChecked(true);
+            }
+        }
+        buildingChips = false;
+    }
+
+    private void loadKiosk(final boolean force) {
+        final String id = currentKiosk;
+        if (id == null) {
+            return;
+        }
+        if (!force && kioskCache.containsKey(id)) {
+            show(kioskCache.get(id), R.string.nothing_found);
+            return;
+        }
+        final int token = ++loadToken;
+        setLoading(true);
+        io.execute(() -> {
+            try {
+                final List<VideoEntry> result = Engine.kiosk(id);
+                ui.post(() -> {
+                    kioskCache.put(id, result);
+                    if (tab == TAB_HOME && token == loadToken) {
+                        show(result, R.string.nothing_found);
+                    }
+                });
+            } catch (final Exception e) {
+                ui.post(() -> {
+                    if (token == loadToken) {
+                        showError(e);
+                    }
+                });
+            }
+        });
+    }
+
+    // ---------- search ----------
 
     private void showSearch() {
         if (searchItems != null) {
@@ -157,35 +274,66 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void showLibrary() {
-        final boolean saved = libraryToggle.getCheckedButtonId() == R.id.btnSaved;
-        show(saved ? Library.saved(this) : Library.history(this),
-                saved ? R.string.library_saved_empty : R.string.library_history_empty);
-    }
-
     private void doSearch(final String query) {
         tab = TAB_SEARCH;
-        updateTabUiVisibilityOnly();
+        lastQuery = query;
+        searchInput.setVisibility(View.VISIBLE);
+        chipsScroll.setVisibility(View.GONE);
+        libraryToggle.setVisibility(View.GONE);
+        final int token = ++loadToken;
         setLoading(true);
         io.execute(() -> {
             try {
                 final List<VideoEntry> result = Engine.search(query);
                 ui.post(() -> {
                     searchItems = result;
-                    if (tab == TAB_SEARCH) {
+                    if (tab == TAB_SEARCH && token == loadToken) {
                         show(result, R.string.nothing_found);
                     }
                 });
             } catch (final Exception e) {
-                ui.post(() -> showError(e));
+                ui.post(() -> {
+                    if (token == loadToken) {
+                        showError(e);
+                    }
+                });
             }
         });
     }
 
-    private void updateTabUiVisibilityOnly() {
-        searchInput.setVisibility(View.VISIBLE);
-        libraryToggle.setVisibility(View.GONE);
+    // ---------- library ----------
+
+    private void showLibrary() {
+        final int checked = libraryToggle.getCheckedButtonId();
+        if (checked == R.id.btnSubs) {
+            showSubsFeed();
+        } else if (checked == R.id.btnHistory) {
+            show(Library.history(this), R.string.library_history_empty);
+        } else {
+            show(Library.saved(this), R.string.library_saved_empty);
+        }
     }
+
+    private void showSubsFeed() {
+        final List<ChannelEntry> subs = Library.subs(this);
+        if (subs.isEmpty()) {
+            show(Collections.emptyList(), R.string.subs_empty);
+            return;
+        }
+        final int token = ++loadToken;
+        setLoading(true);
+        io.execute(() -> {
+            final List<VideoEntry> feed = Engine.feed(subs);
+            ui.post(() -> {
+                if (tab == TAB_LIBRARY && token == loadToken
+                        && libraryToggle.getCheckedButtonId() == R.id.btnSubs) {
+                    show(feed, R.string.nothing_found);
+                }
+            });
+        });
+    }
+
+    // ---------- shared ----------
 
     private void show(final List<VideoEntry> items, final int emptyText) {
         setLoading(false);

@@ -2,13 +2,20 @@ package com.astg.next;
 
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
+import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.StreamingService;
-import org.schabi.newpipe.extractor.MediaFormat;
+import org.schabi.newpipe.extractor.channel.ChannelInfo;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs;
+import org.schabi.newpipe.extractor.comments.CommentsInfo;
+import org.schabi.newpipe.extractor.comments.CommentsInfoItem;
 import org.schabi.newpipe.extractor.kiosk.KioskInfo;
 import org.schabi.newpipe.extractor.kiosk.KioskList;
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.search.SearchInfo;
 import org.schabi.newpipe.extractor.stream.AudioStream;
+import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.VideoStream;
@@ -16,18 +23,69 @@ import org.schabi.newpipe.extractor.stream.VideoStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** All calls to the NewPipe engine live here. Run them off the main thread. */
 public final class Engine {
     private Engine() { }
 
-    /** Trending videos (YouTube default kiosk). */
-    public static List<VideoEntry> trending() throws Exception {
+    /** Channel page data. */
+    public static final class ChannelData {
+        public final String url;
+        public final String name;
+        public final String avatar;
+        public final List<VideoEntry> videos;
+
+        ChannelData(final String url, final String name, final String avatar,
+                    final List<VideoEntry> videos) {
+            this.url = url;
+            this.name = name;
+            this.avatar = avatar;
+            this.videos = videos;
+        }
+    }
+
+    // ---------- home categories ----------
+
+    /** All category ids (default first). */
+    public static List<String> kioskIds() throws Exception {
+        final KioskList kioskList = ServiceList.YouTube.getKioskList();
+        final String def = kioskList.getDefaultKioskId();
+        final List<String> ids = new ArrayList<>(kioskList.getAvailableKiosks());
+        Collections.sort(ids);
+        ids.remove(def);
+        ids.add(0, def);
+        return ids;
+    }
+
+    public static String kioskTitle(final String id) {
+        switch (id) {
+            case "Trending":
+                return "Trending";
+            case "live":
+                return "Live";
+            case "trending_gaming":
+                return "Gaming";
+            case "trending_music":
+                return "Music";
+            case "trending_movies_and_shows":
+                return "Movies & shows";
+            case "trending_podcasts_episodes":
+                return "Podcasts";
+            default:
+                final String spaced = id.replace('_', ' ').trim();
+                return spaced.isEmpty() ? id
+                        : Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
+        }
+    }
+
+    public static List<VideoEntry> kiosk(final String id) throws Exception {
         final StreamingService yt = ServiceList.YouTube;
-        final KioskList kioskList = yt.getKioskList();
-        final String kioskId = kioskList.getDefaultKioskId();
-        final String url = kioskList.getListLinkHandlerFactoryByType(kioskId)
-                .fromId(kioskId).getUrl();
+        final String url = yt.getKioskList().getListLinkHandlerFactoryByType(id)
+                .fromId(id).getUrl();
         final KioskInfo info = KioskInfo.getInfo(yt, url);
         final List<VideoEntry> out = new ArrayList<>();
         for (final StreamInfoItem item : info.getRelatedItems()) {
@@ -36,7 +94,8 @@ public final class Engine {
         return out;
     }
 
-    /** Search videos. */
+    // ---------- search ----------
+
     public static List<VideoEntry> search(final String query) throws Exception {
         final StreamingService yt = ServiceList.YouTube;
         final SearchInfo info = SearchInfo.getInfo(yt, yt.getSearchQHFactory()
@@ -50,12 +109,13 @@ public final class Engine {
         return out;
     }
 
-    /** Loads everything about one video (streams, description, related videos). */
+    // ---------- one video ----------
+
     public static StreamInfo load(final String videoUrl) throws Exception {
         return StreamInfo.getInfo(ServiceList.YouTube, videoUrl);
     }
 
-    /** Streams that contain video and audio together, best quality first. */
+    /** Streams with video and audio together, best first. */
     public static List<VideoStream> muxed(final StreamInfo info) {
         final List<VideoStream> out = new ArrayList<>();
         for (final VideoStream stream : info.getVideoStreams()) {
@@ -67,7 +127,31 @@ public final class Engine {
         return out;
     }
 
-    /** The audio stream with the highest bitrate. */
+    /** Video-only streams (need an audio stream next to them), best first. */
+    public static List<VideoStream> videoOnly(final StreamInfo info) {
+        final List<VideoStream> out = new ArrayList<>();
+        for (final VideoStream stream : info.getVideoOnlyStreams()) {
+            if (stream.isUrl()) {
+                out.add(stream);
+            }
+        }
+        Collections.sort(out, (a, b) -> {
+            final int byHeight = height(b) - height(a);
+            if (byHeight != 0) {
+                return byHeight;
+            }
+            return preference(a) - preference(b);
+        });
+        return out;
+    }
+
+    private static int preference(final VideoStream stream) {
+        final String codec = stream.getCodec();
+        final boolean h264 = codec != null && codec.startsWith("avc");
+        final boolean mp4 = stream.getFormat() == MediaFormat.MPEG_4;
+        return (h264 ? 0 : 2) + (mp4 ? 0 : 1);
+    }
+
     public static AudioStream bestAudio(final StreamInfo info) {
         AudioStream best = null;
         for (final AudioStream audio : info.getAudioStreams()) {
@@ -81,7 +165,6 @@ public final class Engine {
         return best;
     }
 
-    /** Related videos shown under the player. */
     public static List<VideoEntry> related(final StreamInfo info) {
         final List<VideoEntry> out = new ArrayList<>();
         for (final InfoItem item : info.getRelatedItems()) {
@@ -91,6 +174,87 @@ public final class Engine {
         }
         return out;
     }
+
+    public static List<CommentEntry> comments(final String videoUrl) throws Exception {
+        final CommentsInfo info = CommentsInfo.getInfo(ServiceList.YouTube, videoUrl);
+        final List<CommentEntry> out = new ArrayList<>();
+        for (final CommentsInfoItem c : info.getRelatedItems()) {
+            if (out.size() >= 30) {
+                break;
+            }
+            final Description d = c.getCommentText();
+            out.add(new CommentEntry(c.getUploaderName(), pickImage(c.getUploaderAvatars()),
+                    d == null ? "" : d.getContent(),
+                    d != null && d.getType() == Description.HTML,
+                    c.getLikeCount(), c.getTextualUploadDate()));
+        }
+        return out;
+    }
+
+    // ---------- channels ----------
+
+    public static ChannelData channel(final String url) throws Exception {
+        final StreamingService yt = ServiceList.YouTube;
+        final ChannelInfo info = ChannelInfo.getInfo(yt, url);
+        final String avatar = pickImage(info.getAvatars());
+
+        ListLinkHandler videosTab = null;
+        for (final ListLinkHandler tab : info.getTabs()) {
+            if (tab.getContentFilters().contains(ChannelTabs.VIDEOS)) {
+                videosTab = tab;
+                break;
+            }
+        }
+        final List<VideoEntry> videos = new ArrayList<>();
+        if (videosTab != null) {
+            final ChannelTabInfo tabInfo = ChannelTabInfo.getInfo(yt, videosTab);
+            for (final InfoItem item : tabInfo.getRelatedItems()) {
+                if (item instanceof StreamInfoItem) {
+                    videos.add(VideoEntry.from((StreamInfoItem) item)
+                            .withUploader(info.getName(), avatar));
+                }
+            }
+        }
+        return new ChannelData(info.getUrl(), info.getName(), avatar, videos);
+    }
+
+    /** Latest videos of the subscribed channels, mixed together. */
+    public static List<VideoEntry> feed(final List<ChannelEntry> subs) {
+        final ExecutorService pool = Executors.newFixedThreadPool(4);
+        final List<Future<List<VideoEntry>>> futures = new ArrayList<>();
+        final int limit = Math.min(subs.size(), 12);
+        for (int i = 0; i < limit; i++) {
+            final ChannelEntry sub = subs.get(i);
+            final Callable<List<VideoEntry>> task = () -> {
+                final List<VideoEntry> list = channel(sub.url).videos;
+                final List<VideoEntry> firstFew =
+                        new ArrayList<>(list.subList(0, Math.min(list.size(), 8)));
+                return firstFew;
+            };
+            futures.add(pool.submit(task));
+        }
+        final List<List<VideoEntry>> lists = new ArrayList<>();
+        for (final Future<List<VideoEntry>> f : futures) {
+            try {
+                lists.add(f.get());
+            } catch (final Exception e) {
+                // skip channels that fail
+            }
+        }
+        pool.shutdown();
+
+        final List<VideoEntry> out = new ArrayList<>();
+        for (int round = 0; round < 8; round++) {
+            for (final List<VideoEntry> list : lists) {
+                if (round < list.size()) {
+                    out.add(list.get(round));
+                }
+            }
+        }
+        return out;
+    }
+
+    // ---------- helpers ----------
 
     public static int height(final VideoStream stream) {
         return parseResolution(stream.getResolution());
