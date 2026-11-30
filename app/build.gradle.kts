@@ -20,8 +20,8 @@ configure<ApplicationExtension> {
         targetSdk {
             version = release(35)
         }
-        versionCode = 3
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.1"
     }
 
     compileOptions {
@@ -32,10 +32,22 @@ configure<ApplicationExtension> {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    signingConfigs {
+        // one fixed key, so every new APK can update the installed app
+        create("astg") {
+            storeFile = file("astg.jks")
+            storePassword = "astgpass"
+            keyAlias = "astg"
+            keyPassword = "astgpass"
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("astg")
+        }
         getByName("release") {
-            // personal use: sign with the debug key so the APK installs directly
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("astg")
             isMinifyEnabled = false
         }
     }
