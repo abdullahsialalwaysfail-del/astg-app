@@ -28,6 +28,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -114,6 +115,7 @@ public class PlayerActivity extends AppCompatActivity {
     private AudioStream bestAudio;
     private int selectedHeight = -1;
     private boolean audioOnly;
+    private AudioStream selectedAudio;
     private boolean descExpanded;
     private boolean landscape;
     private Insets bars = Insets.NONE;
@@ -320,8 +322,9 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private Option chooseOption() {
-        if (audioOnly && bestAudio != null) {
-            return new Option("audio", 0, bestAudio.getContent(), null);
+        final AudioStream chosenAudio = selectedAudio != null ? selectedAudio : bestAudio;
+        if (audioOnly && chosenAudio != null) {
+            return new Option("audio", 0, chosenAudio.getContent(), null);
         }
         if (!options.isEmpty()) {
             if (selectedHeight > 0) {
@@ -460,7 +463,8 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void showQualityDialog() {
-        if (options.isEmpty()) {
+        final List<AudioStream> audios = Engine.audioStreams(info);
+        if (options.isEmpty() && audios.isEmpty()) {
             Toast.makeText(this, R.string.no_streams, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -469,15 +473,33 @@ public class PlayerActivity extends AppCompatActivity {
         for (final Option o : options) {
             labels.add(o.label);
         }
+        for (final AudioStream a : audios) {
+            labels.add(getString(R.string.quality_audio, bitrateText(a),
+                    Engine.suffix(a.getFormat(), "m4a")));
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.quality)
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    selectedHeight = which == 0 ? -1 : options.get(which - 1).height;
-                    audioOnly = false;
+                    if (which == 0) {
+                        selectedHeight = -1;
+                        selectedAudio = null;
+                        audioOnly = false;
+                    } else if (which <= options.size()) {
+                        selectedHeight = options.get(which - 1).height;
+                        selectedAudio = null;
+                        audioOnly = false;
+                    } else {
+                        selectedAudio = audios.get(which - 1 - options.size());
+                        audioOnly = true;
+                    }
                     updateAudioButton();
                     restartKeepingPosition();
                 })
                 .show();
+    }
+
+    private static String bitrateText(final AudioStream audio) {
+        return audio.getAverageBitrate() > 0 ? audio.getAverageBitrate() + " kbps" : "audio";
     }
 
     private void toggleAudioOnly() {
@@ -486,6 +508,7 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         audioOnly = !audioOnly;
+        selectedAudio = null;
         updateAudioButton();
         restartKeepingPosition();
     }
@@ -560,35 +583,83 @@ public class PlayerActivity extends AppCompatActivity {
 
     // ---------- download ----------
 
+    /** One thing the user can download. audioUrl != null means: merge video + audio. */
+    private static final class Choice {
+        final String label;
+        final String url;
+        final String audioUrl;
+        final String name;
+
+        Choice(final String label, final String url, final String audioUrl, final String name) {
+            this.label = label;
+            this.url = url;
+            this.audioUrl = audioUrl;
+            this.name = name;
+        }
+    }
+
     private void showDownloadDialog() {
-        final List<String> labels = new ArrayList<>();
-        final List<String> urls = new ArrayList<>();
-        final List<String> names = new ArrayList<>();
+        final List<Choice> choices = new ArrayList<>();
         final String base = safeName(entry.title);
 
+        // HD video: video-only mp4 + m4a audio, merged by the app
+        final AudioStream m4a = Engine.bestM4a(info);
+        if (m4a != null) {
+            for (final VideoStream s : Engine.videoOnlyMp4(info)) {
+                final int h = Engine.height(s);
+                choices.add(new Choice(getString(R.string.download_video_hd, h + "p"),
+                        s.getContent(), m4a.getContent(), base + " (" + h + "p)"));
+            }
+        }
+        // video that already has sound
         for (final VideoStream s : muxed) {
             final String ext = Engine.suffix(s.getFormat(), "mp4");
-            labels.add(getString(R.string.download_video, Engine.height(s) + "p", ext));
-            urls.add(s.getContent());
-            names.add(base + " (" + Engine.height(s) + "p)." + ext);
+            final int h = Engine.height(s);
+            choices.add(new Choice(getString(R.string.download_video, h + "p", ext),
+                    s.getContent(), null, base + " (" + h + "p)." + ext));
         }
-        if (bestAudio != null) {
-            final String ext = Engine.suffix(bestAudio.getFormat(), "m4a");
-            final int kbps = bestAudio.getAverageBitrate();
-            labels.add(getString(R.string.download_audio,
-                    kbps > 0 ? kbps + " kbps" : "best", ext));
-            urls.add(bestAudio.getContent());
-            names.add(base + " (audio)." + ext);
+        // music: every audio quality
+        for (final AudioStream a : Engine.audioStreams(info)) {
+            final String ext = Engine.suffix(a.getFormat(), "m4a");
+            choices.add(new Choice(getString(R.string.download_music, bitrateText(a), ext),
+                    a.getContent(), null, base + " (" + bitrateText(a) + ")." + ext));
         }
-        if (labels.isEmpty()) {
+        if (choices.isEmpty()) {
             Toast.makeText(this, R.string.no_streams, Toast.LENGTH_SHORT).show();
             return;
         }
+        final String[] labels = new String[choices.size()];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = choices.get(i).label;
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.download)
-                .setItems(labels.toArray(new String[0]), (dialog, which) ->
-                        startDownload(urls.get(which), names.get(which)))
+                .setItems(labels, (dialog, which) -> {
+                    final Choice c = choices.get(which);
+                    if (c.audioUrl != null) {
+                        startMergeDownload(c);
+                    } else {
+                        startDownload(c.url, c.name);
+                    }
+                })
                 .show();
+    }
+
+    private void startMergeDownload(final Choice choice) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingDownload = () -> startMergeDownload(choice);
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    REQ_STORAGE);
+            return;
+        }
+        final Intent intent = new Intent(this, MergeDownloadService.class)
+                .putExtra(MergeDownloadService.EXTRA_VIDEO_URL, choice.url)
+                .putExtra(MergeDownloadService.EXTRA_AUDIO_URL, choice.audioUrl)
+                .putExtra(MergeDownloadService.EXTRA_NAME, choice.name);
+        ContextCompat.startForegroundService(this, intent);
+        Toast.makeText(this, R.string.download_merge_started, Toast.LENGTH_LONG).show();
     }
 
     private void startDownload(final String url, final String fileName) {

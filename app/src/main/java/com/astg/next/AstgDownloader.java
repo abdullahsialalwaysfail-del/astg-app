@@ -34,6 +34,10 @@ public final class AstgDownloader extends Downloader {
                 .build();
     }
 
+    public OkHttpClient httpClient() {
+        return client;
+    }
+
     public static synchronized AstgDownloader getInstance() {
         if (instance == null) {
             instance = new AstgDownloader();

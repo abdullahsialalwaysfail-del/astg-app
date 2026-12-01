@@ -152,6 +152,48 @@ public final class Engine {
         return (h264 ? 0 : 2) + (mp4 ? 0 : 1);
     }
 
+    /** All audio (music) streams, best bitrate first. */
+    public static List<AudioStream> audioStreams(final StreamInfo info) {
+        final List<AudioStream> out = new ArrayList<>();
+        for (final AudioStream audio : info.getAudioStreams()) {
+            if (audio.isUrl()) {
+                out.add(audio);
+            }
+        }
+        Collections.sort(out, (a, b) -> b.getAverageBitrate() - a.getAverageBitrate());
+        return out;
+    }
+
+    /** Best M4A (AAC) audio, the kind that can be merged into an mp4 file. */
+    public static AudioStream bestM4a(final StreamInfo info) {
+        for (final AudioStream audio : audioStreams(info)) {
+            if (audio.getFormat() == MediaFormat.M4A) {
+                return audio;
+            }
+        }
+        return null;
+    }
+
+    /** H.264 mp4 video-only streams, one per height, best first (can be merged). */
+    public static List<VideoStream> videoOnlyMp4(final StreamInfo info) {
+        final List<VideoStream> out = new ArrayList<>();
+        final java.util.Set<Integer> heights = new java.util.HashSet<>();
+        for (final VideoStream stream : videoOnly(info)) {
+            if (stream.getFormat() != MediaFormat.MPEG_4) {
+                continue;
+            }
+            final String codec = codecOf(stream);
+            if (codec != null && !codec.startsWith("avc")) {
+                continue;
+            }
+            final int h = height(stream);
+            if (h > 0 && heights.add(h)) {
+                out.add(stream);
+            }
+        }
+        return out;
+    }
+
     /** Codec name if the engine provides it (looked up safely). */
     private static String codecOf(final VideoStream stream) {
         try {

@@ -34,4 +34,13 @@
     <string name="subs_empty">No subscriptions yet. Open a video and tap Subscribe.</string>
     <string name="comments">Comments</string>
     <string name="playback_channel">Playback</string>
+    <string name="download_video_hd">Video %1$s (mp4, HD with sound)</string>
+    <string name="download_music">Music, %1$s (%2$s)</string>
+    <string name="quality_audio">Music only, %1$s (%2$s)</string>
+    <string name="download_merge_started">Downloading and merging. Watch the notification; the file goes to Downloads/ASTG.</string>
+    <string name="downloads_channel">Downloads</string>
+    <string name="downloading">Downloading…</string>
+    <string name="merging">Merging video and audio…</string>
+    <string name="saved_to_downloads">Saved to Downloads/ASTG</string>
+    <string name="download_failed">Download failed: %1$s</string>
 </resources>
