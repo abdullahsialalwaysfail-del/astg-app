@@ -1,8 +1,10 @@
 package com.astg.next;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,6 +14,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
@@ -33,18 +36,22 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Home (categories), search and library (saved, history, subscriptions). */
+/** Home (categories), search, library and downloads, with a bottom bar. */
 public class MainActivity extends AppCompatActivity {
     private static final int TAB_HOME = 0;
     private static final int TAB_SEARCH = 1;
     private static final int TAB_LIBRARY = 2;
+    private static final int TAB_DOWNLOADS = 3;
     private static final int REQ_NOTIFICATIONS = 11;
+    private static final long FRESH_MS = 5 * 60 * 1000L;
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private VideoAdapter adapter;
+    private DownloadAdapter downloadAdapter;
     private RecyclerView list;
+    private RecyclerView downloadsList;
     private SwipeRefreshLayout swipe;
     private ProgressBar progress;
     private TextView message;
@@ -63,6 +70,12 @@ public class MainActivity extends AppCompatActivity {
     private int tab = TAB_HOME;
     private int loadToken;
 
+    private final Downloads.Listener downloadsListener = () -> {
+        if (tab == TAB_DOWNLOADS) {
+            showDownloads();
+        }
+    };
+
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -77,6 +90,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         list = findViewById(R.id.list);
+        downloadsList = findViewById(R.id.downloadsList);
         swipe = findViewById(R.id.swipe);
         progress = findViewById(R.id.progress);
         message = findViewById(R.id.message);
@@ -89,6 +103,34 @@ public class MainActivity extends AppCompatActivity {
         adapter = new VideoAdapter(this::openVideo);
         list.setLayoutManager(new LinearLayoutManager(this));
         list.setAdapter(adapter);
+        list.setItemViewCacheSize(8);
+
+        downloadAdapter = new DownloadAdapter(new DownloadAdapter.Actions() {
+            @Override
+            public void onToggle(final DownloadItem item) {
+                final Downloads d = Downloads.get(MainActivity.this);
+                if (item.state == DownloadItem.DOWNLOADING
+                        || item.state == DownloadItem.QUEUED) {
+                    d.pause(item.id);
+                } else {
+                    d.resume(item.id);
+                }
+            }
+
+            @Override
+            public void onRemove(final DownloadItem item) {
+                Downloads.get(MainActivity.this).remove(item.id);
+            }
+
+            @Override
+            public void onOpen(final DownloadItem item) {
+                openDownloaded(item);
+            }
+        });
+        downloadsList.setLayoutManager(new LinearLayoutManager(this));
+        downloadsList.setAdapter(downloadAdapter);
+        downloadsList.setItemAnimator(null);
+
         swipe.setColorSchemeResources(R.color.astg_blue);
         swipe.setProgressBackgroundColorSchemeResource(R.color.astg_pill);
         swipe.setOnRefreshListener(this::refresh);
@@ -129,8 +171,10 @@ public class MainActivity extends AppCompatActivity {
                 tab = TAB_HOME;
             } else if (id == R.id.nav_search) {
                 tab = TAB_SEARCH;
-            } else {
+            } else if (id == R.id.nav_library) {
                 tab = TAB_LIBRARY;
+            } else {
+                tab = TAB_DOWNLOADS;
             }
             updateTabUi();
             return true;
@@ -150,23 +194,43 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        Downloads.get(this).addListener(downloadsListener);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Downloads.get(this).removeListener(downloadsListener);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (tab == TAB_LIBRARY) {
             showLibrary();
+        } else if (tab == TAB_DOWNLOADS) {
+            showDownloads();
         }
     }
 
     private void updateTabUi() {
-        searchInput.setVisibility(tab == TAB_LIBRARY ? View.GONE : View.VISIBLE);
+        final boolean downloadsTab = tab == TAB_DOWNLOADS;
+        searchInput.setVisibility(tab == TAB_HOME || tab == TAB_SEARCH
+                ? View.VISIBLE : View.GONE);
         chipsScroll.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
         libraryToggle.setVisibility(tab == TAB_LIBRARY ? View.VISIBLE : View.GONE);
+        swipe.setVisibility(downloadsTab ? View.GONE : View.VISIBLE);
+        downloadsList.setVisibility(downloadsTab ? View.VISIBLE : View.GONE);
         if (tab == TAB_HOME) {
             showHome();
         } else if (tab == TAB_SEARCH) {
             showSearch();
-        } else {
+        } else if (tab == TAB_LIBRARY) {
             showLibrary();
+        } else {
+            showDownloads();
         }
     }
 
@@ -178,7 +242,7 @@ public class MainActivity extends AppCompatActivity {
             if (lastQuery != null) {
                 doSearch(lastQuery);
             }
-        } else {
+        } else if (tab == TAB_LIBRARY) {
             showLibrary();
         }
     }
@@ -195,7 +259,12 @@ public class MainActivity extends AppCompatActivity {
 
     private void loadKioskIds() {
         final int token = ++loadToken;
-        setLoading(true);
+        final ListCache.Cached cached = ListCache.get(this, "kiosk_default");
+        if (cached != null) {
+            show(cached.list, R.string.nothing_found, true, false);
+        } else {
+            setLoading(true);
+        }
         io.execute(() -> {
             try {
                 final List<String> ids = Engine.kioskIds();
@@ -204,11 +273,15 @@ public class MainActivity extends AppCompatActivity {
                     currentKiosk = ids.get(0);
                     buildChips();
                     if (token == loadToken) {
-                        loadKiosk(false);
+                        loadKiosk(true);
                     }
                 });
             } catch (final Exception e) {
-                ui.post(() -> showError(e));
+                ui.post(() -> {
+                    if (cached == null) {
+                        showError(e);
+                    }
+                });
             }
         });
     }
@@ -230,30 +303,50 @@ public class MainActivity extends AppCompatActivity {
         buildingChips = false;
     }
 
+    /** Shows the saved list at once (if any), then refreshes it from the network. */
     private void loadKiosk(final boolean force) {
         final String id = currentKiosk;
         if (id == null) {
             return;
         }
-        if (!force && kioskCache.containsKey(id)) {
-            show(kioskCache.get(id), R.string.nothing_found);
+        final String key = "kiosk_" + id;
+        final List<VideoEntry> memory = kioskCache.get(id);
+        if (!force && memory != null) {
+            show(memory, R.string.nothing_found, true, true);
             return;
         }
+        final ListCache.Cached disk = ListCache.get(this, key);
+        final boolean fresh = disk != null && System.currentTimeMillis() - disk.time < FRESH_MS;
+        if (!force && disk != null) {
+            show(disk.list, R.string.nothing_found, true, false);
+            if (fresh) {
+                kioskCache.put(id, disk.list);
+                return;
+            }
+        } else {
+            setLoading(true);
+        }
+        final boolean haveOnScreen = !force && disk != null;
         final int token = ++loadToken;
-        setLoading(true);
         io.execute(() -> {
             try {
                 final List<VideoEntry> result = Engine.kiosk(id);
+                ListCache.put(MainActivity.this, key, result);
+                if (id.equals(kioskIds.get(0))) {
+                    ListCache.put(MainActivity.this, "kiosk_default", result);
+                }
                 ui.post(() -> {
                     kioskCache.put(id, result);
-                    if (tab == TAB_HOME && token == loadToken) {
-                        show(result, R.string.nothing_found);
+                    if (tab == TAB_HOME && id.equals(currentKiosk) && token == loadToken) {
+                        show(result, R.string.nothing_found, !haveOnScreen, true);
                     }
                 });
             } catch (final Exception e) {
                 ui.post(() -> {
-                    if (token == loadToken) {
+                    if (token == loadToken && !haveOnScreen) {
                         showError(e);
+                    } else {
+                        setLoading(false);
                     }
                 });
             }
@@ -264,7 +357,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showSearch() {
         if (searchItems != null) {
-            show(searchItems, R.string.nothing_found);
+            show(searchItems, R.string.nothing_found, true, false);
         } else {
             adapter.setItems(Collections.emptyList());
             setLoading(false);
@@ -277,9 +370,7 @@ public class MainActivity extends AppCompatActivity {
     private void doSearch(final String query) {
         tab = TAB_SEARCH;
         lastQuery = query;
-        searchInput.setVisibility(View.VISIBLE);
-        chipsScroll.setVisibility(View.GONE);
-        libraryToggle.setVisibility(View.GONE);
+        updateTabUiVisibilityOnly();
         final int token = ++loadToken;
         setLoading(true);
         io.execute(() -> {
@@ -288,7 +379,7 @@ public class MainActivity extends AppCompatActivity {
                 ui.post(() -> {
                     searchItems = result;
                     if (tab == TAB_SEARCH && token == loadToken) {
-                        show(result, R.string.nothing_found);
+                        show(result, R.string.nothing_found, true, true);
                     }
                 });
             } catch (final Exception e) {
@@ -301,6 +392,14 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void updateTabUiVisibilityOnly() {
+        searchInput.setVisibility(View.VISIBLE);
+        chipsScroll.setVisibility(View.GONE);
+        libraryToggle.setVisibility(View.GONE);
+        swipe.setVisibility(View.VISIBLE);
+        downloadsList.setVisibility(View.GONE);
+    }
+
     // ---------- library ----------
 
     private void showLibrary() {
@@ -308,16 +407,16 @@ public class MainActivity extends AppCompatActivity {
         if (checked == R.id.btnSubs) {
             showSubsFeed();
         } else if (checked == R.id.btnHistory) {
-            show(Library.history(this), R.string.library_history_empty);
+            show(Library.history(this), R.string.library_history_empty, true, false);
         } else {
-            show(Library.saved(this), R.string.library_saved_empty);
+            show(Library.saved(this), R.string.library_saved_empty, true, false);
         }
     }
 
     private void showSubsFeed() {
         final List<ChannelEntry> subs = Library.subs(this);
         if (subs.isEmpty()) {
-            show(Collections.emptyList(), R.string.subs_empty);
+            show(Collections.emptyList(), R.string.subs_empty, true, false);
             return;
         }
         final int token = ++loadToken;
@@ -327,23 +426,58 @@ public class MainActivity extends AppCompatActivity {
             ui.post(() -> {
                 if (tab == TAB_LIBRARY && token == loadToken
                         && libraryToggle.getCheckedButtonId() == R.id.btnSubs) {
-                    show(feed, R.string.nothing_found);
+                    show(feed, R.string.nothing_found, true, false);
                 }
             });
         });
     }
 
+    // ---------- downloads ----------
+
+    private void showDownloads() {
+        setLoading(false);
+        final List<DownloadItem> all = Downloads.get(this).snapshot();
+        downloadAdapter.setItems(all);
+        if (all.isEmpty()) {
+            message.setText(R.string.downloads_empty);
+            message.setVisibility(View.VISIBLE);
+        } else {
+            message.setVisibility(View.GONE);
+        }
+    }
+
+    private void openDownloaded(final DownloadItem item) {
+        if (item.savedUri != null && item.savedUri.startsWith("content:")) {
+            final Intent view = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(Uri.parse(item.savedUri), item.mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(view);
+                return;
+            } catch (final ActivityNotFoundException e) {
+                // fall through to the message below
+            }
+        }
+        Toast.makeText(this, R.string.saved_to_downloads, Toast.LENGTH_LONG).show();
+    }
+
     // ---------- shared ----------
 
-    private void show(final List<VideoEntry> items, final int emptyText) {
+    private void show(final List<VideoEntry> items, final int emptyText,
+                      final boolean scrollTop, final boolean prefetch) {
         setLoading(false);
         adapter.setItems(items);
-        list.scrollToPosition(0);
+        if (scrollTop) {
+            list.scrollToPosition(0);
+        }
         if (items.isEmpty()) {
             message.setText(emptyText);
             message.setVisibility(View.VISIBLE);
         } else {
             message.setVisibility(View.GONE);
+            if (prefetch && (tab == TAB_HOME || tab == TAB_SEARCH)) {
+                Engine.prefetch(items, 2);
+            }
         }
     }
 

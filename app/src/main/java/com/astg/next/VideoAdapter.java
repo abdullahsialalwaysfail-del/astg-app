@@ -8,6 +8,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
@@ -31,9 +32,33 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.Holder
     }
 
     public void setItems(final List<VideoEntry> newItems) {
+        final List<VideoEntry> old = new ArrayList<>(items);
+        final DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override
+            public int getOldListSize() {
+                return old.size();
+            }
+
+            @Override
+            public int getNewListSize() {
+                return newItems.size();
+            }
+
+            @Override
+            public boolean areItemsTheSame(final int oldPos, final int newPos) {
+                return old.get(oldPos).url.equals(newItems.get(newPos).url);
+            }
+
+            @Override
+            public boolean areContentsTheSame(final int oldPos, final int newPos) {
+                final VideoEntry a = old.get(oldPos);
+                final VideoEntry b = newItems.get(newPos);
+                return a.title.equals(b.title) && a.views == b.views;
+            }
+        });
         items.clear();
         items.addAll(newItems);
-        notifyDataSetChanged();
+        result.dispatchUpdatesTo(this);
     }
 
     @NonNull
@@ -61,9 +86,9 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.Holder
 
         final ColorDrawable placeholder = new ColorDrawable(0xFF1A1A1A);
         Glide.with(holder.thumb).load(item.thumb)
-                .placeholder(placeholder).centerCrop().into(holder.thumb);
+                .placeholder(placeholder).override(480, 270).centerCrop().into(holder.thumb);
         Glide.with(holder.avatar).load(item.avatar)
-                .placeholder(placeholder).centerCrop().into(holder.avatar);
+                .placeholder(placeholder).override(96, 96).centerCrop().into(holder.avatar);
 
         holder.itemView.setOnClickListener(v -> listener.onVideo(item));
     }

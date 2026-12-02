@@ -17,6 +17,17 @@ public final class Fmt {
         return String.valueOf(count);
     }
 
+    public static String bytes(final long value) {
+        if (value >= 1024L * 1024 * 1024) {
+            return String.format(Locale.US, "%.2f GB", value / (1024.0 * 1024 * 1024));
+        } else if (value >= 1024L * 1024) {
+            return String.format(Locale.US, "%.1f MB", value / (1024.0 * 1024));
+        } else if (value >= 1024L) {
+            return String.format(Locale.US, "%.0f KB", value / 1024.0);
+        }
+        return value + " B";
+    }
+
     public static String duration(final long seconds) {
         final long h = seconds / 3600;
         final long m = (seconds % 3600) / 60;

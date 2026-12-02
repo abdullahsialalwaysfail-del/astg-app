@@ -43,7 +43,7 @@
             android:theme="@style/Theme.ASTG" />
 
         <service
-            android:name=".MergeDownloadService"
+            android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

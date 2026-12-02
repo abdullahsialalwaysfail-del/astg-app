@@ -30,7 +30,7 @@
     <string name="subscribed">Subscribed</string>
     <string name="subscribed_toast">Subscribed</string>
     <string name="unsubscribed_toast">Unsubscribed</string>
-    <string name="subs">Subscriptions</string>
+    <string name="subs">Subs</string>
     <string name="subs_empty">No subscriptions yet. Open a video and tap Subscribe.</string>
     <string name="comments">Comments</string>
     <string name="playback_channel">Playback</string>
@@ -43,4 +43,12 @@
     <string name="merging">Merging video and audio…</string>
     <string name="saved_to_downloads">Saved to Downloads/ASTG</string>
     <string name="download_failed">Download failed: %1$s</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="downloads_empty">No downloads yet. Open a video and tap Download.</string>
+    <string name="download_added">Added to the Downloads tab</string>
+    <string name="downloads_active">ASTG downloads (%1$d)</string>
+    <string name="dl_waiting">Waiting\u2026</string>
+    <string name="dl_paused">Paused \u2022 %1$d%%</string>
+    <string name="dl_done">Done \u2022 %1$s</string>
+    <string name="dl_failed">Failed: %1$s</string>
 </resources>

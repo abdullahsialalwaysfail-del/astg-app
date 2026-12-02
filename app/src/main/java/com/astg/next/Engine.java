@@ -22,7 +22,9 @@ import org.schabi.newpipe.extractor.stream.VideoStream;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +57,14 @@ public final class Engine {
         final KioskList kioskList = ServiceList.YouTube.getKioskList();
         final String def = kioskList.getDefaultKioskId();
         final List<String> ids = new ArrayList<>(kioskList.getAvailableKiosks());
+        // these two categories are broken in the engine right now: hide them
+        final java.util.Iterator<String> it = ids.iterator();
+        while (it.hasNext()) {
+            final String id = it.next().toLowerCase(java.util.Locale.ROOT);
+            if (id.contains("podcast") || id.contains("movies")) {
+                it.remove();
+            }
+        }
         Collections.sort(ids);
         ids.remove(def);
         ids.add(0, def);
@@ -111,8 +121,47 @@ public final class Engine {
 
     // ---------- one video ----------
 
+    private static final long INFO_TTL = 10 * 60 * 1000L;
+    private static final Map<String, Object[]> INFO_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, Object[]>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(final Map.Entry<String, Object[]> eldest) {
+                    return size() > 8;
+                }
+            });
+    private static final ExecutorService PREFETCH = Executors.newSingleThreadExecutor(r -> {
+        final Thread t = new Thread(r);
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+
+    /** Loads a video (remembered for 10 minutes, so opening it again is instant). */
     public static StreamInfo load(final String videoUrl) throws Exception {
-        return StreamInfo.getInfo(ServiceList.YouTube, videoUrl);
+        final Object[] hit = INFO_CACHE.get(videoUrl);
+        if (hit != null && System.currentTimeMillis() - (Long) hit[1] < INFO_TTL) {
+            return (StreamInfo) hit[0];
+        }
+        final StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl);
+        INFO_CACHE.put(videoUrl, new Object[]{info, System.currentTimeMillis()});
+        return info;
+    }
+
+    /** Quietly loads the first videos of a list, so tapping them opens instantly. */
+    public static void prefetch(final List<VideoEntry> list, final int count) {
+        for (int i = 0; i < Math.min(count, list.size()); i++) {
+            final String url = list.get(i).url;
+            if (INFO_CACHE.containsKey(url)) {
+                continue;
+            }
+            PREFETCH.execute(() -> {
+                try {
+                    load(url);
+                } catch (final Exception e) {
+                    // prefetch is optional
+                }
+            });
+        }
     }
 
     /** Streams with video and audio together, best first. */

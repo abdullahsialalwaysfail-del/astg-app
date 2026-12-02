@@ -63,6 +63,7 @@ public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_TITLE = "title";
     private static final int REQ_STORAGE = 7;
     private static final int AUTO_MAX_HEIGHT = 720;
+    private static final int AUTO_MAX_HEIGHT_METERED = 480;
 
     /** One playable quality. audioUrl is null for streams that already contain audio. */
     private static final class Option {
@@ -321,6 +322,13 @@ public class PlayerActivity extends AppCompatActivity {
         return out;
     }
 
+    /** True on mobile data (saves data and starts faster). */
+    private boolean isMetered() {
+        final android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                getSystemService(CONNECTIVITY_SERVICE);
+        return cm != null && cm.isActiveNetworkMetered();
+    }
+
     private Option chooseOption() {
         final AudioStream chosenAudio = selectedAudio != null ? selectedAudio : bestAudio;
         if (audioOnly && chosenAudio != null) {
@@ -334,8 +342,9 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
             }
+            final int cap = isMetered() ? AUTO_MAX_HEIGHT_METERED : AUTO_MAX_HEIGHT;
             for (final Option o : options) {
-                if (o.height <= AUTO_MAX_HEIGHT) {
+                if (o.height <= cap) {
                     return o;
                 }
             }
@@ -588,14 +597,28 @@ public class PlayerActivity extends AppCompatActivity {
         final String label;
         final String url;
         final String audioUrl;
-        final String name;
+        final String fileName;
+        final String mime;
 
-        Choice(final String label, final String url, final String audioUrl, final String name) {
+        Choice(final String label, final String url, final String audioUrl,
+               final String fileName, final String mime) {
             this.label = label;
             this.url = url;
             this.audioUrl = audioUrl;
-            this.name = name;
+            this.fileName = fileName;
+            this.mime = mime;
         }
+    }
+
+    private static String mimeFor(final String ext, final boolean video) {
+        final String kind = video ? "video/" : "audio/";
+        if ("webm".equals(ext)) {
+            return kind + "webm";
+        }
+        if ("m4a".equals(ext) || "mp4".equals(ext)) {
+            return kind + "mp4";
+        }
+        return kind + ext;
     }
 
     private void showDownloadDialog() {
@@ -608,7 +631,8 @@ public class PlayerActivity extends AppCompatActivity {
             for (final VideoStream s : Engine.videoOnlyMp4(info)) {
                 final int h = Engine.height(s);
                 choices.add(new Choice(getString(R.string.download_video_hd, h + "p"),
-                        s.getContent(), m4a.getContent(), base + " (" + h + "p)"));
+                        s.getContent(), m4a.getContent(), base + " (" + h + "p).mp4",
+                        "video/mp4"));
             }
         }
         // video that already has sound
@@ -616,13 +640,14 @@ public class PlayerActivity extends AppCompatActivity {
             final String ext = Engine.suffix(s.getFormat(), "mp4");
             final int h = Engine.height(s);
             choices.add(new Choice(getString(R.string.download_video, h + "p", ext),
-                    s.getContent(), null, base + " (" + h + "p)." + ext));
+                    s.getContent(), null, base + " (" + h + "p)." + ext, mimeFor(ext, true)));
         }
         // music: every audio quality
         for (final AudioStream a : Engine.audioStreams(info)) {
             final String ext = Engine.suffix(a.getFormat(), "m4a");
             choices.add(new Choice(getString(R.string.download_music, bitrateText(a), ext),
-                    a.getContent(), null, base + " (" + bitrateText(a) + ")." + ext));
+                    a.getContent(), null, base + " (" + bitrateText(a) + ")." + ext,
+                    mimeFor(ext, false)));
         }
         if (choices.isEmpty()) {
             Toast.makeText(this, R.string.no_streams, Toast.LENGTH_SHORT).show();
@@ -634,64 +659,22 @@ public class PlayerActivity extends AppCompatActivity {
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.download)
-                .setItems(labels, (dialog, which) -> {
-                    final Choice c = choices.get(which);
-                    if (c.audioUrl != null) {
-                        startMergeDownload(c);
-                    } else {
-                        startDownload(c.url, c.name);
-                    }
-                })
+                .setItems(labels, (dialog, which) -> startDownload(choices.get(which)))
                 .show();
     }
 
-    private void startMergeDownload(final Choice choice) {
+    private void startDownload(final Choice choice) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
-            pendingDownload = () -> startMergeDownload(choice);
+            pendingDownload = () -> startDownload(choice);
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
                     REQ_STORAGE);
             return;
         }
-        final Intent intent = new Intent(this, MergeDownloadService.class)
-                .putExtra(MergeDownloadService.EXTRA_VIDEO_URL, choice.url)
-                .putExtra(MergeDownloadService.EXTRA_AUDIO_URL, choice.audioUrl)
-                .putExtra(MergeDownloadService.EXTRA_NAME, choice.name);
-        ContextCompat.startForegroundService(this, intent);
-        Toast.makeText(this, R.string.download_merge_started, Toast.LENGTH_LONG).show();
-    }
-
-    private void startDownload(final String url, final String fileName) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
-                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            pendingDownload = () -> enqueueDownload(url, fileName);
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    REQ_STORAGE);
-            return;
-        }
-        enqueueDownload(url, fileName);
-    }
-
-    private void enqueueDownload(final String url, final String fileName) {
-        try {
-            final DownloadManager.Request request =
-                    new DownloadManager.Request(Uri.parse(url))
-                            .addRequestHeader("User-Agent", AstgDownloader.USER_AGENT)
-                            .setTitle(fileName)
-                            .setNotificationVisibility(
-                                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                            .setAllowedOverMetered(true)
-                            .setDestinationInExternalPublicDir(
-                                    Environment.DIRECTORY_DOWNLOADS, "ASTG/" + fileName);
-            final DownloadManager manager =
-                    (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            manager.enqueue(request);
-            Toast.makeText(this, R.string.download_started, Toast.LENGTH_LONG).show();
-        } catch (final Exception e) {
-            Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
-        }
+        Downloads.get(this).enqueue(entry.title, choice.fileName, choice.mime, choice.url,
+                choice.audioUrl, choice.audioUrl != null, entry.thumb);
+        Toast.makeText(this, R.string.download_added, Toast.LENGTH_LONG).show();
     }
 
     @Override

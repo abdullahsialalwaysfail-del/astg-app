@@ -11,6 +11,7 @@ import android.os.IBinder;
 import androidx.annotation.Nullable;
 
 import com.google.android.exoplayer2.C;
+import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.MediaItem;
 import com.google.android.exoplayer2.Player;
@@ -54,7 +55,12 @@ public class PlaybackService extends Service {
                 .setAllowCrossProtocolRedirects(true);
         defaultFactory = new DefaultMediaSourceFactory(http);
 
-        player = new ExoPlayer.Builder(this).setMediaSourceFactory(defaultFactory).build();
+        player = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(defaultFactory)
+                .setLoadControl(new DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+                        .build())
+                .build();
         player.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
