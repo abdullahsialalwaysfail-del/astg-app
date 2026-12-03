@@ -25,7 +25,6 @@ configure<ApplicationExtension> {
     }
 
     compileOptions {
-        // needed by the NewPipe engine (java.time etc. on older Android)
         isCoreLibraryDesugaringEnabled = true
         encoding = "utf-8"
         sourceCompatibility = JavaVersion.VERSION_17
@@ -33,7 +32,6 @@ configure<ApplicationExtension> {
     }
 
     signingConfigs {
-        // one fixed key, so every new APK can update the installed app
         create("astg") {
             storeFile = file("astg.jks")
             storePassword = "astgpass"
@@ -75,14 +73,22 @@ dependencies {
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation("com.github.bumptech.glide:glide:4.16.0")
 
+    // Lifecycle-aware architecture (Java)
+    implementation("androidx.lifecycle:lifecycle-viewmodel:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-livedata:2.8.7")
+
+    // Local persistence.
+    implementation("androidx.room:room-runtime:2.6.1")
+    annotationProcessor("androidx.room:room-compiler:2.6.1")
+
     // Engine (NewPipe Extractor)
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
-    implementation("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")
+    implementation("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef095499")
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.squareup.okhttp3:okhttp-brotli:5.5.1")
 
-    // Player
+    // Existing ExoPlayer stays during staged Media3 migration.
     implementation("com.google.android.exoplayer:exoplayer-core:2.19.1")
     implementation("com.google.android.exoplayer:exoplayer-hls:2.19.1")
     implementation("com.google.android.exoplayer:exoplayer-ui:2.19.1")

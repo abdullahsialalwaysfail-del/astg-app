@@ -8,146 +8,114 @@ import org.json.JSONException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Saved videos, watch history and subscriptions, stored on the phone. */
+/** Library persistence facade backed by Room, with one-time legacy import. */
 public final class Library {
     private static final String PREFS = "astg_library";
     private static final String KEY_SAVED = "saved";
     private static final String KEY_HISTORY = "history";
     private static final String KEY_SUBS = "subs";
-    private static final int MAX_HISTORY = 100;
+    private static final String KEY_MIGRATED = "room_migrated_v1";
+    private static final String SAVED = "saved";
+    private static final String HISTORY = "history";
 
     private Library() { }
 
-    // ----- videos -----
-
     public static List<VideoEntry> saved(final Context context) {
-        return readVideos(context, KEY_SAVED);
+        return videos(context, SAVED);
     }
 
     public static List<VideoEntry> history(final Context context) {
-        return readVideos(context, KEY_HISTORY);
+        return videos(context, HISTORY);
+    }
+
+    private static List<VideoEntry> videos(final Context context, final String kind) {
+        migrateLegacy(context);
+        final List<VideoEntry> out = new ArrayList<>();
+        for (final VideoRecord record : LibraryDatabase.get(context).libraryDao().videos(kind)) {
+            out.add(record.toEntry());
+        }
+        return out;
     }
 
     public static boolean isSaved(final Context context, final String url) {
-        for (final VideoEntry e : saved(context)) {
-            if (e.url.equals(url)) {
-                return true;
-            }
-        }
-        return false;
+        migrateLegacy(context);
+        return LibraryDatabase.get(context).libraryDao().video(url, SAVED) != null;
     }
 
-    /** Adds or removes the video. Returns true if it is saved afterwards. */
     public static boolean toggleSaved(final Context context, final VideoEntry entry) {
-        final List<VideoEntry> list = saved(context);
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).url.equals(entry.url)) {
-                list.remove(i);
-                writeVideos(context, KEY_SAVED, list);
-                return false;
-            }
+        migrateLegacy(context);
+        final LibraryDao dao = LibraryDatabase.get(context).libraryDao();
+        if (dao.video(entry.url, SAVED) != null) {
+            dao.deleteVideo(entry.url, SAVED);
+            return false;
         }
-        list.add(0, entry);
-        writeVideos(context, KEY_SAVED, list);
+        dao.putVideo(VideoRecord.from(entry, SAVED, System.currentTimeMillis()));
         return true;
     }
 
     public static void addHistory(final Context context, final VideoEntry entry) {
-        final List<VideoEntry> list = history(context);
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).url.equals(entry.url)) {
-                list.remove(i);
-                break;
-            }
-        }
-        list.add(0, entry);
-        while (list.size() > MAX_HISTORY) {
-            list.remove(list.size() - 1);
-        }
-        writeVideos(context, KEY_HISTORY, list);
+        migrateLegacy(context);
+        final LibraryDao dao = LibraryDatabase.get(context).libraryDao();
+        dao.putVideo(VideoRecord.from(entry, HISTORY, System.currentTimeMillis()));
+        dao.trimHistory();
     }
 
-    // ----- subscriptions -----
-
     public static List<ChannelEntry> subs(final Context context) {
+        migrateLegacy(context);
         final List<ChannelEntry> out = new ArrayList<>();
-        final String raw = prefs(context).getString(KEY_SUBS, "[]");
-        try {
-            final JSONArray array = new JSONArray(raw);
-            for (int i = 0; i < array.length(); i++) {
-                out.add(ChannelEntry.fromJson(array.getJSONObject(i)));
-            }
-        } catch (final JSONException e) {
-            // broken data: start fresh
+        for (final ChannelRecord record : LibraryDatabase.get(context).libraryDao().channels()) {
+            out.add(record.toEntry());
         }
         return out;
     }
 
     public static boolean isSubscribed(final Context context, final String url) {
-        for (final ChannelEntry c : subs(context)) {
-            if (c.url.equals(url)) {
-                return true;
-            }
-        }
-        return false;
+        migrateLegacy(context);
+        return LibraryDatabase.get(context).libraryDao().channel(url) != null;
     }
 
-    /** Subscribes or unsubscribes. Returns true if subscribed afterwards. */
     public static boolean toggleSub(final Context context, final ChannelEntry channel) {
-        final List<ChannelEntry> list = subs(context);
-        boolean nowSubscribed = true;
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).url.equals(channel.url)) {
-                list.remove(i);
-                nowSubscribed = false;
-                break;
-            }
+        migrateLegacy(context);
+        final LibraryDao dao = LibraryDatabase.get(context).libraryDao();
+        if (dao.channel(channel.url) != null) {
+            dao.deleteChannel(channel.url);
+            return false;
         }
-        if (nowSubscribed) {
-            list.add(0, channel);
-        }
-        final JSONArray array = new JSONArray();
-        try {
-            for (final ChannelEntry c : list) {
-                array.put(c.toJson());
-            }
-        } catch (final JSONException e) {
-            return !nowSubscribed;
-        }
-        prefs(context).edit().putString(KEY_SUBS, array.toString()).apply();
-        return nowSubscribed;
+        dao.putChannel(new ChannelRecord(channel.url, channel.name, channel.avatar));
+        return true;
     }
 
-    // ----- helpers -----
-
-    private static android.content.SharedPreferences prefs(final Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    private static List<VideoEntry> readVideos(final Context context, final String key) {
-        final List<VideoEntry> out = new ArrayList<>();
-        final String raw = prefs(context).getString(key, "[]");
-        try {
-            final JSONArray array = new JSONArray(raw);
-            for (int i = 0; i < array.length(); i++) {
-                out.add(VideoEntry.fromJson(array.getJSONObject(i)));
-            }
-        } catch (final JSONException e) {
-            // broken data: start fresh
-        }
-        return out;
-    }
-
-    private static void writeVideos(final Context context, final String key,
-                                    final List<VideoEntry> list) {
-        final JSONArray array = new JSONArray();
-        try {
-            for (final VideoEntry e : list) {
-                array.put(e.toJson());
-            }
-        } catch (final JSONException e) {
+    private static synchronized void migrateLegacy(final Context context) {
+        final android.content.SharedPreferences prefs = context.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_MIGRATED, false)) {
             return;
         }
-        prefs(context).edit().putString(key, array.toString()).apply();
+
+        final LibraryDao dao = LibraryDatabase.get(context).libraryDao();
+        try {
+            importVideos(prefs.getString(KEY_SAVED, "[]"), SAVED, dao);
+            importVideos(prefs.getString(KEY_HISTORY, "[]"), HISTORY, dao);
+
+            final JSONArray channels = new JSONArray(prefs.getString(KEY_SUBS, "[]"));
+            for (int i = 0; i < channels.length(); i++) {
+                final ChannelEntry entry = ChannelEntry.fromJson(channels.getJSONObject(i));
+                dao.putChannel(new ChannelRecord(entry.url, entry.name, entry.avatar));
+            }
+            dao.trimHistory();
+            prefs.edit().putBoolean(KEY_MIGRATED, true).apply();
+        } catch (final JSONException e) {
+            // Leave migration pending so a future run can retry safely.
+        }
+    }
+
+    private static void importVideos(final String raw, final String kind, final LibraryDao dao)
+            throws JSONException {
+        final JSONArray array = new JSONArray(raw);
+        final long now = System.currentTimeMillis();
+        for (int i = 0; i < array.length(); i++) {
+            final VideoEntry entry = VideoEntry.fromJson(array.getJSONObject(i));
+            dao.putVideo(VideoRecord.from(entry, kind, now - i));
+        }
     }
 }
