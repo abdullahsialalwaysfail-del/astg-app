@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">ASTG</string>
     <string name="search_hint">Search ASTG</string>
+    <string name="video_thumbnail">Video thumbnail</string>
+    <string name="channel_avatar">Channel avatar</string>
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="search_hint_message">Search for videos</string>
@@ -47,8 +49,8 @@
     <string name="downloads_empty">No downloads yet. Open a video and tap Download.</string>
     <string name="download_added">Added to the Downloads tab</string>
     <string name="downloads_active">ASTG downloads (%1$d)</string>
-    <string name="dl_waiting">Waiting\u2026</string>
-    <string name="dl_paused">Paused \u2022 %1$d%%</string>
-    <string name="dl_done">Done \u2022 %1$s</string>
+    <string name="dl_waiting">Waiting…</string>
+    <string name="dl_paused">Paused • %1$d%%</string>
+    <string name="dl_done">Done • %1$s</string>
     <string name="dl_failed">Failed: %1$s</string>
 </resources>

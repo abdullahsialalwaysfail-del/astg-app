@@ -2,13 +2,20 @@
 <resources>
     <style name="Base.Theme.ASTG" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/astg_blue</item>
-        <item name="colorOnPrimary">#00213D</item>
+        <item name="colorOnPrimary">#092039</item>
         <item name="colorPrimaryContainer">@color/astg_blue_dark</item>
+        <item name="colorOnPrimaryContainer">#DCEBFF</item>
+        <item name="colorSecondary">#B8A7FF</item>
+        <item name="colorOnSecondary">#211A3A</item>
         <item name="colorSurface">@color/astg_surface</item>
-        <item name="android:colorBackground">#000000</item>
-        <item name="android:windowBackground">#000000</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="colorOnSurface">@color/astg_text_primary</item>
+        <item name="colorSurfaceVariant">@color/astg_pill</item>
+        <item name="colorOnSurfaceVariant">@color/astg_text_secondary</item>
+        <item name="android:colorBackground">@color/astg_background</item>
+        <item name="android:windowBackground">@color/astg_background</item>
+        <item name="android:statusBarColor">@color/astg_background</item>
+        <item name="android:navigationBarColor">@color/astg_background</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Theme.ASTG" parent="Base.Theme.ASTG" />
@@ -20,7 +27,7 @@
 
     <style name="ASTG.Shape.Round16" parent="">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">16dp</item>
+        <item name="cornerSize">18dp</item>
     </style>
 
     <style name="ASTG.Shape.Circle" parent="">
