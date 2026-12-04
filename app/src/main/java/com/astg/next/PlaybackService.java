@@ -49,9 +49,7 @@ public class PlaybackService extends MediaSessionService {
     private final IBinder localBinder = new LocalBinder();
     private final Handler sleepHandler = new Handler(Looper.getMainLooper());
     private final Runnable sleepTask = () -> {
-        player = new ExoPlayer.Builder(this)
-        if (player != null) {
-            player.pause();
+        
         }
     };
 
