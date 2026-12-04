@@ -1,22 +1,22 @@
 package com.astg.next;
 
 import android.Manifest;
-import android.app.DownloadManager;
 import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.text.Html;
+import android.text.method.LinkMovementMethod;
+import android.util.Rational;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -26,13 +26,14 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -47,6 +48,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.extractor.stream.SubtitlesStream;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
 import java.util.ArrayList;
@@ -81,11 +83,11 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private View root;
-    private View infoScroll;
+    private NestedScrollView infoScroll;
     private FrameLayout playerFrame;
     private StyledPlayerView playerView;
     private ProgressBar progress;
@@ -101,6 +103,10 @@ public class PlayerActivity extends AppCompatActivity {
     private MaterialButton btnQuality;
     private MaterialButton btnShare;
     private MaterialButton btnSubscribe;
+    private MaterialButton btnCaptions;
+    private MaterialButton btnNext;
+    private MaterialButton btnPip;
+    private MaterialButton btnSleep;
     private VideoAdapter relatedAdapter;
     private CommentAdapter commentAdapter;
 
@@ -109,16 +115,22 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean started;
     private ExoPlayer player;
 
+    private String currentUrl;
+    private int loadToken;
     private StreamInfo info;
     private VideoEntry entry;
     private List<VideoStream> muxed = new ArrayList<>();
     private List<Option> options = new ArrayList<>();
+    private List<SubtitlesStream> subtitles = new ArrayList<>();
+    private List<VideoEntry> related = new ArrayList<>();
     private AudioStream bestAudio;
+    private AudioStream selectedAudio;
+    private SubtitlesStream selectedSubtitle;
     private int selectedHeight = -1;
     private boolean audioOnly;
-    private AudioStream selectedAudio;
     private boolean descExpanded;
     private boolean landscape;
+    private boolean pip;
     private Insets bars = Insets.NONE;
     private Runnable pendingDownload;
 
@@ -127,6 +139,18 @@ public class PlayerActivity extends AppCompatActivity {
         public void onPlaybackStateChanged(final int state) {
             progress.setVisibility(state == Player.STATE_BUFFERING
                     ? View.VISIBLE : View.GONE);
+            if (state == Player.STATE_ENDED && AstgSettings.autoplay(PlayerActivity.this)) {
+                ui.post(PlayerActivity.this::playNext);
+            }
+        }
+
+        @Override
+        public void onIsPlayingChanged(final boolean playing) {
+            if (playing) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
         }
 
         @Override
@@ -156,7 +180,6 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_player);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         root = findViewById(R.id.root);
         infoScroll = findViewById(R.id.infoScroll);
@@ -175,9 +198,10 @@ public class PlayerActivity extends AppCompatActivity {
         btnQuality = findViewById(R.id.btnQuality);
         btnShare = findViewById(R.id.btnShare);
         btnSubscribe = findViewById(R.id.btnSubscribe);
-
-        titleView.setText(getIntent().getStringExtra(EXTRA_TITLE));
-        setActionsEnabled(false);
+        btnCaptions = findViewById(R.id.btnCaptions);
+        btnNext = findViewById(R.id.btnNext);
+        btnPip = findViewById(R.id.btnPip);
+        btnSleep = findViewById(R.id.btnSleep);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
             bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -192,7 +216,7 @@ public class PlayerActivity extends AppCompatActivity {
                         : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
 
         final RecyclerView relatedList = findViewById(R.id.relatedList);
-        relatedAdapter = new VideoAdapter(this::openOther);
+        relatedAdapter = new VideoAdapter(item -> loadVideoPage(item.url, item.title));
         relatedList.setLayoutManager(new LinearLayoutManager(this));
         relatedList.setAdapter(relatedAdapter);
 
@@ -203,28 +227,96 @@ public class PlayerActivity extends AppCompatActivity {
 
         btnDownload.setOnClickListener(v -> showDownloadDialog());
         btnQuality.setOnClickListener(v -> showQualityDialog());
+        btnCaptions.setOnClickListener(v -> showCaptionsDialog());
         btnSave.setOnClickListener(v -> toggleSave());
         btnShare.setOnClickListener(v -> share());
         btnAudio.setOnClickListener(v -> toggleAudioOnly());
         btnSubscribe.setOnClickListener(v -> toggleSubscribe());
+        btnNext.setOnClickListener(v -> playNext());
+        btnPip.setOnClickListener(v -> enterPip());
+        btnSleep.setOnClickListener(v -> showSleepDialog());
         findViewById(R.id.channelRow).setOnClickListener(v -> openChannel());
+        descriptionView.setMovementMethod(LinkMovementMethod.getInstance());
         descriptionView.setOnClickListener(v -> {
             descExpanded = !descExpanded;
             descriptionView.setMaxLines(descExpanded ? Integer.MAX_VALUE : 4);
         });
 
-        applyLayout();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (landscape && !pip) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
 
-        final String videoUrl = getIntent().getStringExtra(EXTRA_URL);
+        applyLayout();
+        loadVideoPage(getIntent().getStringExtra(EXTRA_URL),
+                getIntent().getStringExtra(EXTRA_TITLE));
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull final Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        final String url = intent.getStringExtra(EXTRA_URL);
+        if (url != null && !url.equals(currentUrl)) {
+            loadVideoPage(url, intent.getStringExtra(EXTRA_TITLE));
+        }
+    }
+
+    /** Shows a video on this page (also used for related videos and "Next"). */
+    private void loadVideoPage(final String url, final String title) {
+        if (url == null) {
+            return;
+        }
+        currentUrl = url;
+        final int token = ++loadToken;
+
+        info = null;
+        entry = null;
+        started = false;
+        selectedHeight = AstgSettings.defaultQuality(this);
+        audioOnly = false;
+        selectedAudio = null;
+        selectedSubtitle = null;
+        descExpanded = false;
+        muxed = new ArrayList<>();
+        options = new ArrayList<>();
+        subtitles = new ArrayList<>();
+        related = new ArrayList<>();
+        bestAudio = null;
+
+        titleView.setText(title);
+        metaView.setText("");
+        channelName.setText("");
+        channelAvatar.setImageDrawable(null);
+        descriptionView.setVisibility(View.GONE);
+        commentsHeader.setVisibility(View.GONE);
+        commentAdapter.setItems(new ArrayList<>());
+        relatedAdapter.setItems(new ArrayList<>());
+        btnAudio.setText(R.string.audio_mode);
+        btnSubscribe.setText(R.string.subscribe);
+        btnSave.setText(R.string.save);
+        setActionsEnabled(false);
+        progress.setVisibility(View.VISIBLE);
+        infoScroll.scrollTo(0, 0);
+
         io.execute(() -> {
             try {
-                final StreamInfo loaded = Engine.load(videoUrl);
-                ui.post(() -> onLoaded(loaded));
+                final StreamInfo loaded = Engine.load(url);
+                ui.post(() -> onLoaded(loaded, token));
             } catch (final Exception e) {
                 ui.post(() -> {
-                    progress.setVisibility(View.GONE);
-                    Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG)
-                            .show();
+                    if (token == loadToken) {
+                        progress.setVisibility(View.GONE);
+                        Toast.makeText(this, String.valueOf(e.getMessage()),
+                                Toast.LENGTH_LONG).show();
+                    }
                 });
             }
         });
@@ -243,6 +335,9 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        if (pip && service != null) {
+            service.getPlayer().pause(); // the picture-in-picture window was closed
+        }
         if (bound) {
             detachPlayer();
             unbindService(connection);
@@ -293,8 +388,12 @@ public class PlayerActivity extends AppCompatActivity {
                         | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         final PendingIntent pending = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        final SubtitlesStream sub = selectedSubtitle;
         service.play(info.getUrl(), entry.title, entry.uploader, pending,
-                option.videoUrl, option.audioUrl, positionMs);
+                option.videoUrl, option.audioUrl, positionMs,
+                sub == null ? null : sub.getContent(),
+                sub == null ? null : sub.getFormat().getMimeType(),
+                sub == null ? null : sub.getLanguageTag());
     }
 
     private void restartKeepingPosition() {
@@ -337,12 +436,14 @@ public class PlayerActivity extends AppCompatActivity {
         if (!options.isEmpty()) {
             if (selectedHeight > 0) {
                 for (final Option o : options) {
-                    if (o.height == selectedHeight) {
+                    if (o.height <= selectedHeight) {
                         return o;
                     }
                 }
+                return options.get(options.size() - 1);
             }
-            final int cap = isMetered() ? AUTO_MAX_HEIGHT_METERED : AUTO_MAX_HEIGHT;
+            final int cap = AstgSettings.dataSaver(this) && isMetered()
+                    ? AUTO_MAX_HEIGHT_METERED : AUTO_MAX_HEIGHT;
             for (final Option o : options) {
                 if (o.height <= cap) {
                     return o;
@@ -362,8 +463,8 @@ public class PlayerActivity extends AppCompatActivity {
 
     // ---------- loaded data ----------
 
-    private void onLoaded(final StreamInfo loaded) {
-        if (isDestroyed()) {
+    private void onLoaded(final StreamInfo loaded, final int token) {
+        if (isDestroyed() || token != loadToken) {
             return;
         }
         info = loaded;
@@ -371,6 +472,8 @@ public class PlayerActivity extends AppCompatActivity {
         muxed = Engine.muxed(loaded);
         bestAudio = Engine.bestAudio(loaded);
         options = buildOptions();
+        subtitles = Engine.subtitles(loaded);
+        related = Engine.related(loaded);
         Library.addHistory(this, entry);
 
         titleView.setText(entry.title);
@@ -394,25 +497,26 @@ public class PlayerActivity extends AppCompatActivity {
             descriptionView.setText(desc.type() == Description.Type.HTML
                     ? Html.fromHtml(desc.content(), Html.FROM_HTML_MODE_LEGACY)
                     : desc.content());
+            descriptionView.setMaxLines(4);
             descriptionView.setVisibility(View.VISIBLE);
         } else {
             descriptionView.setVisibility(View.GONE);
         }
 
-        relatedAdapter.setItems(Engine.related(loaded));
+        relatedAdapter.setItems(related);
         updateSaveButton();
         updateSubscribeButton();
         setActionsEnabled(true);
         maybeStart();
-        loadComments(loaded.getUrl());
+        loadComments(loaded.getUrl(), token);
     }
 
-    private void loadComments(final String url) {
+    private void loadComments(final String url, final int token) {
         io.execute(() -> {
             try {
                 final List<CommentEntry> comments = Engine.comments(url);
                 ui.post(() -> {
-                    if (isDestroyed() || comments.isEmpty()) {
+                    if (isDestroyed() || token != loadToken || comments.isEmpty()) {
                         return;
                     }
                     commentAdapter.setItems(comments);
@@ -424,15 +528,16 @@ public class PlayerActivity extends AppCompatActivity {
         });
     }
 
-    // ---------- layout / orientation ----------
+    // ---------- layout / orientation / picture-in-picture ----------
 
     private void applyLayout() {
         landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
+        final boolean fullPlayer = landscape || pip;
         final WindowInsetsControllerCompat controller =
                 new WindowInsetsControllerCompat(getWindow(), root);
         final ViewGroup.LayoutParams lp = playerFrame.getLayoutParams();
-        if (landscape) {
+        if (fullPlayer) {
             infoScroll.setVisibility(View.GONE);
             root.setPadding(0, 0, 0, 0);
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -454,10 +559,41 @@ public class PlayerActivity extends AppCompatActivity {
     public void onConfigurationChanged(@NonNull final Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyLayout();
-        if (!landscape) {
+        if (!landscape && !pip) {
             // back in portrait: allow auto rotate again
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }
+    }
+
+    @android.annotation.SuppressLint("NewApi")
+    private void enterPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || !getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, R.string.pip_not_supported, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        enterPictureInPictureMode(new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(16, 9)).build());
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && AstgSettings.autoPip(this)
+                && player != null && player.isPlaying() && !audioOnly) {
+            enterPip();
+        }
+    }
+
+    @Override
+    @android.annotation.SuppressLint("NewApi")
+    public void onPictureInPictureModeChanged(final boolean isInPictureInPictureMode,
+                                              @NonNull final Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        pip = isInPictureInPictureMode;
+        playerView.setUseController(!pip);
+        applyLayout();
     }
 
     // ---------- actions ----------
@@ -465,10 +601,63 @@ public class PlayerActivity extends AppCompatActivity {
     private void setActionsEnabled(final boolean enabled) {
         btnDownload.setEnabled(enabled);
         btnQuality.setEnabled(enabled);
+        btnCaptions.setEnabled(enabled);
         btnSave.setEnabled(enabled);
         btnShare.setEnabled(enabled);
         btnAudio.setEnabled(enabled);
         btnSubscribe.setEnabled(enabled);
+        btnNext.setEnabled(enabled);
+        btnPip.setEnabled(enabled);
+        btnSleep.setEnabled(enabled);
+    }
+
+    private void playNext() {
+        for (final VideoEntry candidate : related) {
+            if (!candidate.url.equals(currentUrl)) {
+                loadVideoPage(candidate.url, candidate.title);
+                return;
+            }
+        }
+        Toast.makeText(this, R.string.no_next, Toast.LENGTH_SHORT).show();
+    }
+
+    private void showSleepDialog() {
+        final String[] labels = {
+                getString(R.string.sleep_minutes, 15), getString(R.string.sleep_minutes, 30),
+                getString(R.string.sleep_minutes, 60), getString(R.string.sleep_off)};
+        final int[] minutes = {15, 30, 60, 0};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.sleep_timer)
+                .setItems(labels, (dialog, which) -> {
+                    if (service != null) {
+                        service.setSleepTimer(minutes[which]);
+                        Toast.makeText(this, minutes[which] == 0
+                                        ? getString(R.string.sleep_off)
+                                        : getString(R.string.sleep_set, minutes[which]),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void showCaptionsDialog() {
+        if (subtitles.isEmpty()) {
+            Toast.makeText(this, R.string.no_captions, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<String> labels = new ArrayList<>();
+        labels.add(getString(R.string.captions_off));
+        for (final SubtitlesStream s : subtitles) {
+            labels.add(s.getDisplayLanguageName()
+                    + (s.isAutoGenerated() ? " (" + getString(R.string.captions_auto) + ")" : ""));
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.captions)
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    selectedSubtitle = which == 0 ? null : subtitles.get(which - 1);
+                    restartKeepingPosition();
+                })
+                .show();
     }
 
     private void showQualityDialog() {
@@ -580,14 +769,6 @@ public class PlayerActivity extends AppCompatActivity {
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_TEXT, entry.title + "\n" + entry.url);
         startActivity(Intent.createChooser(send, getString(R.string.share)));
-    }
-
-    private void openOther(final VideoEntry other) {
-        final Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putExtra(EXTRA_URL, other.url);
-        intent.putExtra(EXTRA_TITLE, other.title);
-        startActivity(intent);
-        finish();
     }
 
     // ---------- download ----------

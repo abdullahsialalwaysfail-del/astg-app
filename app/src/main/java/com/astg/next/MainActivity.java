@@ -11,11 +11,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -28,22 +30,30 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Home (categories), search, library and downloads, with a bottom bar. */
+/** Home, search, library, downloads and settings, with a bottom bar. */
 public class MainActivity extends AppCompatActivity {
     private static final int TAB_HOME = 0;
     private static final int TAB_SEARCH = 1;
     private static final int TAB_LIBRARY = 2;
     private static final int TAB_DOWNLOADS = 3;
+    private static final int TAB_SETTINGS = 4;
     private static final int REQ_NOTIFICATIONS = 11;
     private static final long FRESH_MS = 5 * 60 * 1000L;
+    private static final String RELEASES_URL =
+            "https://github.com/abdullahsialalwaysfail-del/astg-app/releases";
 
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -53,22 +63,27 @@ public class MainActivity extends AppCompatActivity {
     private RecyclerView list;
     private RecyclerView downloadsList;
     private SwipeRefreshLayout swipe;
+    private View settingsPanel;
     private ProgressBar progress;
     private TextView message;
     private EditText searchInput;
     private MaterialButtonToggleGroup libraryToggle;
     private View chipsScroll;
     private ChipGroup chipGroup;
+    private BottomNavigationView nav;
 
     private final Map<String, List<VideoEntry>> kioskCache = new HashMap<>();
+    private final Map<String, Engine.Pager> kioskPagers = new HashMap<>();
     private List<String> kioskIds;
     private String currentKiosk;
     private boolean buildingChips;
 
     private List<VideoEntry> searchItems;
+    private Engine.Pager searchPager;
     private String lastQuery;
     private int tab = TAB_HOME;
     private int loadToken;
+    private boolean loadingMore;
 
     private final Downloads.Listener downloadsListener = () -> {
         if (tab == TAB_DOWNLOADS) {
@@ -92,18 +107,30 @@ public class MainActivity extends AppCompatActivity {
         list = findViewById(R.id.list);
         downloadsList = findViewById(R.id.downloadsList);
         swipe = findViewById(R.id.swipe);
+        settingsPanel = findViewById(R.id.settingsPanel);
         progress = findViewById(R.id.progress);
         message = findViewById(R.id.message);
         searchInput = findViewById(R.id.searchInput);
         libraryToggle = findViewById(R.id.libraryToggle);
         chipsScroll = findViewById(R.id.chipsScroll);
         chipGroup = findViewById(R.id.homeChips);
-        final BottomNavigationView nav = findViewById(R.id.bottomNav);
+        nav = findViewById(R.id.bottomNav);
 
         adapter = new VideoAdapter(this::openVideo);
-        list.setLayoutManager(new LinearLayoutManager(this));
+        final LinearLayoutManager layoutManager = new LinearLayoutManager(this);
+        list.setLayoutManager(layoutManager);
         list.setAdapter(adapter);
         list.setItemViewCacheSize(8);
+        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@androidx.annotation.NonNull final RecyclerView rv,
+                                   final int dx, final int dy) {
+                if (dy > 0 && layoutManager.findLastVisibleItemPosition()
+                        >= adapter.getItemCount() - 4) {
+                    loadMore();
+                }
+            }
+        });
 
         downloadAdapter = new DownloadAdapter(new DownloadAdapter.Actions() {
             @Override
@@ -139,6 +166,7 @@ public class MainActivity extends AppCompatActivity {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 final String query = searchInput.getText().toString().trim();
                 if (!query.isEmpty()) {
+                    hideKeyboard();
                     nav.getMenu().findItem(R.id.nav_search).setChecked(true);
                     doSearch(query);
                 }
@@ -173,15 +201,58 @@ public class MainActivity extends AppCompatActivity {
                 tab = TAB_SEARCH;
             } else if (id == R.id.nav_library) {
                 tab = TAB_LIBRARY;
-            } else {
+            } else if (id == R.id.nav_downloads) {
                 tab = TAB_DOWNLOADS;
+            } else {
+                tab = TAB_SETTINGS;
             }
             updateTabUi();
             return true;
         });
 
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (tab != TAB_HOME) {
+                    nav.setSelectedItemId(R.id.nav_home);
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
+
+        setupSettings();
         askNotificationPermission();
         updateTabUi();
+        if (savedInstanceState == null) {
+            handleIncoming(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(@androidx.annotation.NonNull final Intent intent) {
+        super.onNewIntent(intent);
+        handleIncoming(intent);
+    }
+
+    /** A YouTube link opened with (or shared to) ASTG. */
+    private void handleIncoming(final Intent intent) {
+        final String url = UrlUtil.extract(intent);
+        if (url != null) {
+            final Intent player = new Intent(this, PlayerActivity.class);
+            player.putExtra(PlayerActivity.EXTRA_URL, url);
+            startActivity(player);
+        }
+    }
+
+    private void hideKeyboard() {
+        final InputMethodManager imm =
+                (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        }
+        searchInput.clearFocus();
     }
 
     private void askNotificationPermission() {
@@ -216,21 +287,27 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateTabUi() {
-        final boolean downloadsTab = tab == TAB_DOWNLOADS;
+        final boolean lists = tab == TAB_HOME || tab == TAB_SEARCH || tab == TAB_LIBRARY;
         searchInput.setVisibility(tab == TAB_HOME || tab == TAB_SEARCH
                 ? View.VISIBLE : View.GONE);
         chipsScroll.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
         libraryToggle.setVisibility(tab == TAB_LIBRARY ? View.VISIBLE : View.GONE);
-        swipe.setVisibility(downloadsTab ? View.GONE : View.VISIBLE);
-        downloadsList.setVisibility(downloadsTab ? View.VISIBLE : View.GONE);
+        swipe.setVisibility(lists ? View.VISIBLE : View.GONE);
+        downloadsList.setVisibility(tab == TAB_DOWNLOADS ? View.VISIBLE : View.GONE);
+        settingsPanel.setVisibility(tab == TAB_SETTINGS ? View.VISIBLE : View.GONE);
+        message.setOnClickListener(null);
+        message.setClickable(false);
         if (tab == TAB_HOME) {
             showHome();
         } else if (tab == TAB_SEARCH) {
             showSearch();
         } else if (tab == TAB_LIBRARY) {
             showLibrary();
-        } else {
+        } else if (tab == TAB_DOWNLOADS) {
             showDownloads();
+        } else {
+            setLoading(false);
+            message.setVisibility(View.GONE);
         }
     }
 
@@ -330,15 +407,16 @@ public class MainActivity extends AppCompatActivity {
         final int token = ++loadToken;
         io.execute(() -> {
             try {
-                final List<VideoEntry> result = Engine.kiosk(id);
-                ListCache.put(MainActivity.this, key, result);
-                if (id.equals(kioskIds.get(0))) {
-                    ListCache.put(MainActivity.this, "kiosk_default", result);
+                final Engine.Paged result = Engine.kioskPaged(id);
+                ListCache.put(MainActivity.this, key, result.items);
+                if (kioskIds != null && id.equals(kioskIds.get(0))) {
+                    ListCache.put(MainActivity.this, "kiosk_default", result.items);
                 }
                 ui.post(() -> {
-                    kioskCache.put(id, result);
+                    kioskCache.put(id, result.items);
+                    kioskPagers.put(id, result.pager);
                     if (tab == TAB_HOME && id.equals(currentKiosk) && token == loadToken) {
-                        show(result, R.string.nothing_found, !haveOnScreen, true);
+                        show(result.items, R.string.nothing_found, !haveOnScreen, true);
                     }
                 });
             } catch (final Exception e) {
@@ -370,16 +448,17 @@ public class MainActivity extends AppCompatActivity {
     private void doSearch(final String query) {
         tab = TAB_SEARCH;
         lastQuery = query;
-        updateTabUiVisibilityOnly();
+        updateTabUi();
         final int token = ++loadToken;
         setLoading(true);
         io.execute(() -> {
             try {
-                final List<VideoEntry> result = Engine.search(query);
+                final Engine.Paged result = Engine.searchPaged(query);
                 ui.post(() -> {
-                    searchItems = result;
+                    searchItems = result.items;
+                    searchPager = result.pager;
                     if (tab == TAB_SEARCH && token == loadToken) {
-                        show(result, R.string.nothing_found, true, true);
+                        show(result.items, R.string.nothing_found, true, true);
                     }
                 });
             } catch (final Exception e) {
@@ -392,12 +471,60 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void updateTabUiVisibilityOnly() {
-        searchInput.setVisibility(View.VISIBLE);
-        chipsScroll.setVisibility(View.GONE);
-        libraryToggle.setVisibility(View.GONE);
-        swipe.setVisibility(View.VISIBLE);
-        downloadsList.setVisibility(View.GONE);
+    // ---------- scrolling: load more ----------
+
+    private void loadMore() {
+        if (loadingMore) {
+            return;
+        }
+        final Engine.Pager pager;
+        final List<VideoEntry> base;
+        final String kiosk = currentKiosk;
+        final int currentTab = tab;
+        if (currentTab == TAB_HOME) {
+            pager = kioskPagers.get(kiosk);
+            base = kioskCache.get(kiosk);
+        } else if (currentTab == TAB_SEARCH) {
+            pager = searchPager;
+            base = searchItems;
+        } else {
+            return;
+        }
+        if (pager == null || base == null || !pager.hasMore()) {
+            return;
+        }
+        loadingMore = true;
+        io.execute(() -> {
+            try {
+                final List<VideoEntry> more = pager.loadMore();
+                ui.post(() -> {
+                    loadingMore = false;
+                    final Set<String> seen = new HashSet<>();
+                    final List<VideoEntry> all = new ArrayList<>();
+                    for (final VideoEntry e : base) {
+                        if (seen.add(e.url)) {
+                            all.add(e);
+                        }
+                    }
+                    for (final VideoEntry e : more) {
+                        if (seen.add(e.url)) {
+                            all.add(e);
+                        }
+                    }
+                    if (currentTab == TAB_HOME) {
+                        kioskCache.put(kiosk, all);
+                    } else {
+                        searchItems = all;
+                    }
+                    if (tab == currentTab && (currentTab != TAB_HOME
+                            || kiosk.equals(currentKiosk))) {
+                        adapter.setItems(all);
+                    }
+                });
+            } catch (final Exception e) {
+                ui.post(() -> loadingMore = false);
+            }
+        });
     }
 
     // ---------- library ----------
@@ -461,11 +588,72 @@ public class MainActivity extends AppCompatActivity {
         Toast.makeText(this, R.string.saved_to_downloads, Toast.LENGTH_LONG).show();
     }
 
+    // ---------- settings ----------
+
+    private void setupSettings() {
+        final MaterialSwitch autoplay = findViewById(R.id.swAutoplay);
+        final MaterialSwitch dataSaver = findViewById(R.id.swDataSaver);
+        final MaterialSwitch pipSwitch = findViewById(R.id.swPip);
+        final TextView quality = findViewById(R.id.tvQuality);
+
+        autoplay.setChecked(AstgSettings.autoplay(this));
+        dataSaver.setChecked(AstgSettings.dataSaver(this));
+        pipSwitch.setChecked(AstgSettings.autoPip(this));
+        autoplay.setOnCheckedChangeListener((b, on) -> AstgSettings.setAutoplay(this, on));
+        dataSaver.setOnCheckedChangeListener((b, on) -> AstgSettings.setDataSaver(this, on));
+        pipSwitch.setOnCheckedChangeListener((b, on) -> AstgSettings.setAutoPip(this, on));
+
+        quality.setText(qualityLabel(AstgSettings.defaultQuality(this)));
+        findViewById(R.id.rowQuality).setOnClickListener(v -> {
+            final String[] labels = {getString(R.string.auto_quality), "360p", "480p",
+                    "720p", "1080p"};
+            final int[] heights = {-1, 360, 480, 720, 1080};
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.default_quality)
+                    .setItems(labels, (d, which) -> {
+                        AstgSettings.setDefaultQuality(this, heights[which]);
+                        quality.setText(qualityLabel(heights[which]));
+                    })
+                    .show();
+        });
+
+        findViewById(R.id.rowClearHistory).setOnClickListener(v -> {
+            Library.clearHistory(this);
+            Toast.makeText(this, R.string.history_cleared, Toast.LENGTH_SHORT).show();
+        });
+
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (final PackageManager.NameNotFoundException e) {
+            // ignore
+        }
+        ((TextView) findViewById(R.id.tvVersion)).setText(
+                getString(R.string.version_format, version));
+        findViewById(R.id.rowUpdates).setOnClickListener(v -> openLink(RELEASES_URL));
+        findViewById(R.id.rowLicense).setOnClickListener(
+                v -> openLink("https://www.gnu.org/licenses/gpl-3.0.html"));
+    }
+
+    private String qualityLabel(final int height) {
+        return height <= 0 ? getString(R.string.auto_quality) : height + "p";
+    }
+
+    private void openLink(final String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (final ActivityNotFoundException e) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
+        }
+    }
+
     // ---------- shared ----------
 
     private void show(final List<VideoEntry> items, final int emptyText,
                       final boolean scrollTop, final boolean prefetch) {
         setLoading(false);
+        message.setOnClickListener(null);
+        message.setClickable(false);
         adapter.setItems(items);
         if (scrollTop) {
             list.scrollToPosition(0);
@@ -485,6 +673,7 @@ public class MainActivity extends AppCompatActivity {
         setLoading(false);
         message.setText(getString(R.string.error_prefix, String.valueOf(e.getMessage())));
         message.setVisibility(View.VISIBLE);
+        message.setOnClickListener(v -> refresh());
     }
 
     private void setLoading(final boolean loading) {

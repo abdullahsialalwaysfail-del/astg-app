@@ -48,6 +48,7 @@ public final class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.Ho
         } else {
             holder.likes.setVisibility(View.GONE);
         }
+        holder.text.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         Glide.with(holder.avatar).load(c.avatar).centerCrop().into(holder.avatar);
     }
 

@@ -1,6 +1,8 @@
 package com.astg.next;
 
 import org.schabi.newpipe.extractor.Image;
+import org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage;
+import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.ServiceList;
@@ -18,6 +20,7 @@ import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.stream.SubtitlesStream;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
 import java.util.ArrayList;
@@ -92,31 +95,80 @@ public final class Engine {
         }
     }
 
-    public static List<VideoEntry> kiosk(final String id) throws Exception {
-        final StreamingService yt = ServiceList.YouTube;
-        final String url = yt.getKioskList().getListLinkHandlerFactoryByType(id)
-                .fromId(id).getUrl();
-        final KioskInfo info = KioskInfo.getInfo(yt, url);
-        final List<VideoEntry> out = new ArrayList<>();
-        for (final StreamInfoItem item : info.getRelatedItems()) {
-            out.add(VideoEntry.from(item));
-        }
-        return out;
+    /** Loads more videos for a list (used when the user scrolls to the end). */
+    public interface Pager {
+        boolean hasMore();
+
+        List<VideoEntry> loadMore() throws Exception;
     }
 
-    // ---------- search ----------
+    /** First page of videos plus a way to load the next pages. */
+    public static final class Paged {
+        public final List<VideoEntry> items;
+        public final Pager pager;
 
-    public static List<VideoEntry> search(final String query) throws Exception {
-        final StreamingService yt = ServiceList.YouTube;
-        final SearchInfo info = SearchInfo.getInfo(yt, yt.getSearchQHFactory()
-                .fromQuery(query, Collections.emptyList(), ""));
+        Paged(final List<VideoEntry> items, final Pager pager) {
+            this.items = items;
+            this.pager = pager;
+        }
+    }
+
+    private static List<VideoEntry> entries(final List<? extends InfoItem> items) {
         final List<VideoEntry> out = new ArrayList<>();
-        for (final InfoItem item : info.getRelatedItems()) {
+        for (final InfoItem item : items) {
             if (item instanceof StreamInfoItem) {
                 out.add(VideoEntry.from((StreamInfoItem) item));
             }
         }
         return out;
+    }
+
+    public static Paged kioskPaged(final String id) throws Exception {
+        final StreamingService yt = ServiceList.YouTube;
+        final String url = yt.getKioskList().getListLinkHandlerFactoryByType(id)
+                .fromId(id).getUrl();
+        final KioskInfo info = KioskInfo.getInfo(yt, url);
+        final Pager pager = new Pager() {
+            private Page next = info.getNextPage();
+
+            @Override
+            public boolean hasMore() {
+                return Page.isValid(next);
+            }
+
+            @Override
+            public List<VideoEntry> loadMore() throws Exception {
+                final InfoItemsPage<StreamInfoItem> page = KioskInfo.getMoreItems(yt, url, next);
+                next = page.getNextPage();
+                return entries(page.getItems());
+            }
+        };
+        return new Paged(entries(info.getRelatedItems()), pager);
+    }
+
+    // ---------- search ----------
+
+    public static Paged searchPaged(final String query) throws Exception {
+        final StreamingService yt = ServiceList.YouTube;
+        final var handler = yt.getSearchQHFactory()
+                .fromQuery(query, Collections.emptyList(), "");
+        final SearchInfo info = SearchInfo.getInfo(yt, handler);
+        final Pager pager = new Pager() {
+            private Page next = info.getNextPage();
+
+            @Override
+            public boolean hasMore() {
+                return Page.isValid(next);
+            }
+
+            @Override
+            public List<VideoEntry> loadMore() throws Exception {
+                final InfoItemsPage<InfoItem> page = SearchInfo.getMoreItems(yt, handler, next);
+                next = page.getNextPage();
+                return entries(page.getItems());
+            }
+        };
+        return new Paged(entries(info.getRelatedItems()), pager);
     }
 
     // ---------- one video ----------
@@ -251,6 +303,26 @@ public final class Engine {
         } catch (final Exception e) {
             return null;
         }
+    }
+
+    /** Subtitles the player can use (url based), manual ones first. */
+    public static List<SubtitlesStream> subtitles(final StreamInfo info) {
+        final List<SubtitlesStream> out = new ArrayList<>();
+        final List<SubtitlesStream> all = info.getSubtitles();
+        if (all != null) {
+            for (final SubtitlesStream s : all) {
+                if (s.isUrl() && s.getFormat() != null) {
+                    out.add(s);
+                }
+            }
+        }
+        Collections.sort(out, (a, b) -> {
+            if (a.isAutoGenerated() != b.isAutoGenerated()) {
+                return a.isAutoGenerated() ? 1 : -1;
+            }
+            return a.getDisplayLanguageName().compareToIgnoreCase(b.getDisplayLanguageName());
+        });
+        return out;
     }
 
     public static AudioStream bestAudio(final StreamInfo info) {

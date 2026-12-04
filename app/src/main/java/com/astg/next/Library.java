@@ -67,6 +67,10 @@ public final class Library {
         writeVideos(context, KEY_HISTORY, list);
     }
 
+    public static void clearHistory(final Context context) {
+        prefs(context).edit().remove(KEY_HISTORY).apply();
+    }
+
     // ----- subscriptions -----
 
     public static List<ChannelEntry> subs(final Context context) {

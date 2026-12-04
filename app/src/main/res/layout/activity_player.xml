@@ -70,46 +70,78 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDownload"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/download"
-            app:icon="@drawable/ic_download" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnQuality"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/quality"
-            app:icon="@drawable/ic_quality" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSave"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/save"
-            app:icon="@drawable/ic_bookmark" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShare"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/share"
-            app:icon="@drawable/ic_share" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnAudio"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/audio_mode"
-            app:icon="@drawable/ic_headphones" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDownload"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/download"
+                        app:icon="@drawable/ic_download" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnQuality"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/quality"
+                        app:icon="@drawable/ic_quality" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCaptions"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/captions"
+                        app:icon="@drawable/ic_cc" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSave"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/save"
+                        app:icon="@drawable/ic_bookmark" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnShare"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/share"
+                        app:icon="@drawable/ic_share" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAudio"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/audio_mode"
+                        app:icon="@drawable/ic_headphones" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnNext"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/next"
+                        app:icon="@drawable/ic_next" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPip"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/pip"
+                        app:icon="@drawable/ic_pip" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSleep"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/sleep"
+                        app:icon="@drawable/ic_timer" />
                 </LinearLayout>
             </HorizontalScrollView>
 
@@ -156,6 +188,7 @@
                 android:ellipsize="end"
                 android:maxLines="4"
                 android:textColor="@color/astg_text_secondary"
+                android:textColorLink="@color/astg_blue"
                 android:textSize="14sp" />
 
             <TextView

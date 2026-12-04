@@ -5,8 +5,11 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Binder;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 import androidx.annotation.Nullable;
 
@@ -20,8 +23,12 @@ import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
+import com.google.android.exoplayer2.source.SingleSampleMediaSource;
 import com.google.android.exoplayer2.ui.PlayerNotificationManager;
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** Owns the player so playback keeps going in the background, with a notification. */
 public class PlaybackService extends Service {
@@ -46,6 +53,12 @@ public class PlaybackService extends Service {
     private String nowTitle = "";
     private String nowArtist = "";
     private PendingIntent contentIntent;
+    private final Handler sleepHandler = new Handler(Looper.getMainLooper());
+    private final Runnable sleepTask = () -> {
+        if (player != null) {
+            player.pause();
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -139,25 +152,45 @@ public class PlaybackService extends Service {
      */
     public void play(final String pageUrl, final String title, final String artist,
                      final PendingIntent open, final String videoUrl, final String audioUrl,
-                     final long positionMs) {
+                     final long positionMs, final String subtitleUrl,
+                     final String subtitleMime, final String subtitleLang) {
         nowUrl = pageUrl;
         nowTitle = title == null ? "" : title;
         nowArtist = artist == null ? "" : artist;
         contentIntent = open;
 
-        final MediaSource source;
+        final List<MediaSource> sources = new ArrayList<>();
         if (audioUrl == null) {
-            source = defaultFactory.createMediaSource(MediaItem.fromUri(videoUrl));
+            sources.add(defaultFactory.createMediaSource(MediaItem.fromUri(videoUrl)));
         } else {
             final ProgressiveMediaSource.Factory factory = new ProgressiveMediaSource.Factory(http);
-            final MediaSource video = factory.createMediaSource(MediaItem.fromUri(videoUrl));
-            final MediaSource audio = factory.createMediaSource(MediaItem.fromUri(audioUrl));
-            source = new MergingMediaSource(video, audio);
+            sources.add(factory.createMediaSource(MediaItem.fromUri(videoUrl)));
+            sources.add(factory.createMediaSource(MediaItem.fromUri(audioUrl)));
         }
+        if (subtitleUrl != null) {
+            final MediaItem.SubtitleConfiguration subtitle =
+                    new MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+                            .setMimeType(subtitleMime)
+                            .setLanguage(subtitleLang)
+                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                            .build();
+            sources.add(new SingleSampleMediaSource.Factory(http)
+                    .createMediaSource(subtitle, C.TIME_UNSET));
+        }
+        final MediaSource source = sources.size() == 1 ? sources.get(0)
+                : new MergingMediaSource(sources.toArray(new MediaSource[0]));
         player.setMediaSource(source, positionMs);
         player.prepare();
         player.setPlayWhenReady(true);
         notifications.invalidate();
+    }
+
+    /** Pauses playback after the given minutes. 0 cancels the timer. */
+    public void setSleepTimer(final int minutes) {
+        sleepHandler.removeCallbacks(sleepTask);
+        if (minutes > 0) {
+            sleepHandler.postDelayed(sleepTask, minutes * 60_000L);
+        }
     }
 
     @Override
@@ -182,6 +215,7 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        sleepHandler.removeCallbacks(sleepTask);
         notifications.setPlayer(null);
         player.release();
     }

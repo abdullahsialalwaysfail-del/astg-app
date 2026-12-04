@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag (example: v0.1)"
+        description: "Release tag (example: v2.0)"
         required: true
-        default: "v0.1"
+        default: "v2.0"
 
 permissions:
   contents: write
@@ -34,11 +34,16 @@ jobs:
       - name: Build release APK
         run: ./gradlew :app:assembleRelease --stacktrace
 
+      - name: Name the APK
+        env:
+          VERSION: ${{ inputs.version }}
+        run: cp app/build/outputs/apk/release/app-release.apk "ASTG-$VERSION.apk"
+
       - name: Upload APK as artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ASTG-app-release
-          path: app/build/outputs/apk/release/*.apk
+          name: ASTG-release-apk
+          path: ASTG-*.apk
           if-no-files-found: error
 
       - name: Create GitHub Release
@@ -46,6 +51,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
-          gh release create "$VERSION" app/build/outputs/apk/release/*.apk \
+          gh release create "$VERSION" "ASTG-$VERSION.apk" \
             --title "ASTG $VERSION" \
-            --notes "ASTG app $VERSION"
+            --notes-file CHANGELOG.md
