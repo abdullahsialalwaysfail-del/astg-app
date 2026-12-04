@@ -49,6 +49,7 @@ public class PlaybackService extends MediaSessionService {
     private final IBinder localBinder = new LocalBinder();
     private final Handler sleepHandler = new Handler(Looper.getMainLooper());
     private final Runnable sleepTask = () -> {
+        player = new ExoPlayer.Builder(this)
         if (player != null) {
             player.pause();
         }
@@ -68,7 +69,6 @@ public class PlaybackService extends MediaSessionService {
                 .setAllowCrossProtocolRedirects(true);
         defaultFactory = new DefaultMediaSourceFactory(http);
 
-        player = new ExoPlayer.Builder(this)
                 .setMediaSourceFactory(defaultFactory)
                 .setLoadControl(new DefaultLoadControl.Builder()
                         .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
