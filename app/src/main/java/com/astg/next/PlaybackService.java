@@ -36,6 +36,8 @@ import java.util.List;
  */
 @OptIn(markerClass = UnstableApi.class)
 public class PlaybackService extends MediaSessionService {
+    private ExoPlayer player;
+
     /** Action used by our own activity to bind and get the player directly. */
     public static final String ACTION_LOCAL = "com.astg.next.LOCAL";
 
@@ -49,13 +51,15 @@ public class PlaybackService extends MediaSessionService {
     private final IBinder localBinder = new LocalBinder();
     private final Handler sleepHandler = new Handler(Looper.getMainLooper());
     private final Runnable sleepTask = () -> {
-        
+        player = new ExoPlayer.Builder(this)
+        if (player != null) {
+            player.pause();
         }
     };
 
     private DefaultHttpDataSource.Factory http;
     private DefaultMediaSourceFactory defaultFactory;
-    private ExoPlayer player;
+    
     private MediaSession session;
     private String nowUrl;
 
