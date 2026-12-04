@@ -1,3 +1,9 @@
+# ASTG 2.2
+
+Fixed (2.2)
+- A compile error in the playback service (found by checking the code with a Java compiler)
+- Everything from 2.1 and 2.0 is included
+
 # ASTG 2.1
 
 New (2.1)
