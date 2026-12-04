@@ -17,6 +17,8 @@ import android.os.Looper;
 import android.text.Html;
 import android.text.method.LinkMovementMethod;
 import android.util.Rational;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -28,6 +30,7 @@ import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -38,10 +41,11 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
-import com.google.android.exoplayer2.ExoPlayer;
-import com.google.android.exoplayer2.PlaybackException;
-import com.google.android.exoplayer2.Player;
-import com.google.android.exoplayer2.ui.StyledPlayerView;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.ui.PlayerView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -60,6 +64,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Video page: player on top, details below. Playback runs in PlaybackService. */
+@OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_TITLE = "title";
@@ -89,7 +94,8 @@ public class PlayerActivity extends AppCompatActivity {
     private View root;
     private NestedScrollView infoScroll;
     private FrameLayout playerFrame;
-    private StyledPlayerView playerView;
+    private PlayerView playerView;
+    private TextView seekHint;
     private ProgressBar progress;
     private TextView titleView;
     private TextView metaView;
@@ -139,8 +145,13 @@ public class PlayerActivity extends AppCompatActivity {
         public void onPlaybackStateChanged(final int state) {
             progress.setVisibility(state == Player.STATE_BUFFERING
                     ? View.VISIBLE : View.GONE);
-            if (state == Player.STATE_ENDED && AstgSettings.autoplay(PlayerActivity.this)) {
-                ui.post(PlayerActivity.this::playNext);
+            if (state == Player.STATE_ENDED) {
+                if (info != null) {
+                    Library.setPosition(PlayerActivity.this, info.getUrl(), 0);
+                }
+                if (AstgSettings.autoplay(PlayerActivity.this)) {
+                    ui.post(PlayerActivity.this::playNext);
+                }
             }
         }
 
@@ -185,6 +196,7 @@ public class PlayerActivity extends AppCompatActivity {
         infoScroll = findViewById(R.id.infoScroll);
         playerFrame = findViewById(R.id.playerFrame);
         playerView = findViewById(R.id.playerView);
+        seekHint = findViewById(R.id.seekHint);
         progress = findViewById(R.id.playerProgress);
         titleView = findViewById(R.id.videoTitle);
         metaView = findViewById(R.id.videoMeta);
@@ -210,10 +222,34 @@ public class PlayerActivity extends AppCompatActivity {
         });
 
         // fullscreen button in the player = rotate to landscape / back to portrait
-        playerView.setControllerOnFullScreenModeChangedListener(isFullScreen ->
+        playerView.setFullscreenButtonClickListener(isFullScreen ->
                 setRequestedOrientation(isFullScreen
                         ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        playerView.setShowSubtitleButton(true);
+
+        // double tap on the left / right half = back / forward 10 seconds
+        final GestureDetector detector = new GestureDetector(this,
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDoubleTap(@NonNull final MotionEvent e) {
+                        if (player == null) {
+                            return false;
+                        }
+                        final boolean right = e.getX() > playerView.getWidth() / 2f;
+                        if (right) {
+                            player.seekForward();
+                        } else {
+                            player.seekBack();
+                        }
+                        showSeekHint(right ? "+10s" : "-10s");
+                        return true;
+                    }
+                });
+        playerView.setOnTouchListener((v, event) -> {
+            detector.onTouchEvent(event);
+            return false;
+        });
 
         final RecyclerView relatedList = findViewById(R.id.relatedList);
         relatedAdapter = new VideoAdapter(item -> loadVideoPage(item.url, item.title));
@@ -327,9 +363,9 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
-        final Intent intent = new Intent(this, PlaybackService.class);
-        startService(intent);
-        bound = bindService(intent, connection, BIND_AUTO_CREATE);
+        startService(new Intent(this, PlaybackService.class));
+        bound = bindService(new Intent(this, PlaybackService.class)
+                .setAction(PlaybackService.ACTION_LOCAL), connection, BIND_AUTO_CREATE);
     }
 
     @Override
@@ -338,6 +374,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (pip && service != null) {
             service.getPlayer().pause(); // the picture-in-picture window was closed
         }
+        savePosition();
         if (bound) {
             detachPlayer();
             unbindService(connection);
@@ -346,6 +383,26 @@ public class PlayerActivity extends AppCompatActivity {
         }
         started = false;
     }
+
+    /** Remembers where the video was left, so it can continue there next time. */
+    private void savePosition() {
+        if (player == null || info == null || entry == null || entry.live) {
+            return;
+        }
+        final long duration = player.getDuration();
+        final long position = player.getCurrentPosition();
+        final boolean nearEnd = duration > 0 && position > duration - 15_000;
+        Library.setPosition(this, info.getUrl(), nearEnd ? 0 : position);
+    }
+
+    private void showSeekHint(final String text) {
+        seekHint.setText(text);
+        seekHint.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(hideSeekHint);
+        ui.postDelayed(hideSeekHint, 600);
+    }
+
+    private final Runnable hideSeekHint = () -> seekHint.setVisibility(View.GONE);
 
     private void attachPlayer() {
         player = service.getPlayer();
@@ -371,7 +428,15 @@ public class PlayerActivity extends AppCompatActivity {
         if (info.getUrl().equals(service.getNowUrl())) {
             return; // already playing this video (we came back from the background)
         }
-        playSelected(0);
+        long resume = entry.live ? 0 : Library.position(this, info.getUrl());
+        if (resume > 0 && resume < 5000) {
+            resume = 0;
+        }
+        playSelected(resume);
+        if (resume > 0) {
+            Toast.makeText(this, getString(R.string.resumed_at,
+                    Fmt.duration(resume / 1000)), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void playSelected(final long positionMs) {
@@ -389,7 +454,7 @@ public class PlayerActivity extends AppCompatActivity {
         final PendingIntent pending = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         final SubtitlesStream sub = selectedSubtitle;
-        service.play(info.getUrl(), entry.title, entry.uploader, pending,
+        service.play(info.getUrl(), entry.title, entry.uploader, entry.thumb, pending,
                 option.videoUrl, option.audioUrl, positionMs,
                 sub == null ? null : sub.getContent(),
                 sub == null ? null : sub.getFormat().getMimeType(),

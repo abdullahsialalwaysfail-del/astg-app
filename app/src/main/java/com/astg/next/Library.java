@@ -71,6 +71,29 @@ public final class Library {
         prefs(context).edit().remove(KEY_HISTORY).apply();
     }
 
+    // ----- resume position -----
+
+    private static String positionKey(final String url) {
+        return "pos_" + url.hashCode();
+    }
+
+    /** Where the video was left (milliseconds), 0 if unknown. */
+    public static long position(final Context context, final String url) {
+        return context.getSharedPreferences("astg_positions", Context.MODE_PRIVATE)
+                .getLong(positionKey(url), 0);
+    }
+
+    public static void setPosition(final Context context, final String url, final long ms) {
+        final android.content.SharedPreferences.Editor editor = context
+                .getSharedPreferences("astg_positions", Context.MODE_PRIVATE).edit();
+        if (ms <= 0) {
+            editor.remove(positionKey(url));
+        } else {
+            editor.putLong(positionKey(url), ms);
+        }
+        editor.apply();
+    }
+
     // ----- subscriptions -----
 
     public static List<ChannelEntry> subs(final Context context) {

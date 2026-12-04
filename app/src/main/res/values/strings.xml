@@ -86,4 +86,5 @@
     <string name="engine_credit">Powered by NewPipe Extractor (GPLv3)</string>
     <string name="license_title">Open source license</string>
     <string name="license_hint">ASTG is free software under the GPLv3</string>
+    <string name="resumed_at">Continuing from %1$s</string>
 </resources>

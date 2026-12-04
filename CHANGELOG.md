@@ -1,6 +1,12 @@
-# ASTG 2.0
+# ASTG 2.1
 
-New
+New (2.1)
+- Modern Media3 player: lock-screen and notification controls, headset and Bluetooth buttons
+- Double tap the left or right side of the video to go back or forward 10 seconds
+- Continues a video from where you stopped
+- Subtitle button inside the player
+
+New (2.0)
 - Settings tab: autoplay, data saver, default quality, pop-up (picture-in-picture), clear history
 - About: version, check for updates, developer credit, license
 - Subtitles (choose a language in the video page)
