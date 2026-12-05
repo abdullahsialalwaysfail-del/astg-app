@@ -1,0 +1,53 @@
+package com.astg.next;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** Labels of the AI screen in English, Urdu and Punjabi. */
+public final class AiStrings {
+    private static final Map<String, String[]> TEXT = new HashMap<>();
+
+    static {
+        put("title", "AI Video Brain", "\u0627\u06D2 \u0622\u0626\u06CC \u0648\u06CC\u0688\u06CC\u0648 \u0628\u0631\u06CC\u0646", "\u0A0F \u0A06\u0A08 \u0A35\u0A40\u0A21\u0A40\u0A13 \u0A2C\u0A4D\u0A30\u0A47\u0A28");
+        put("summary", "Summary", "\u062E\u0644\u0627\u0635\u06C1", "\u0A38\u0A3E\u0A30");
+        put("chapters", "Chapters", "\u0686\u06CC\u067E\u0679\u0631\u0632", "\u0A1A\u0A48\u0A2A\u0A1F\u0A30");
+        put("ask", "Ask", "\u0633\u0648\u0627\u0644", "\u0A38\u0A35\u0A3E\u0A32");
+        put("learn", "Learn", "\u0633\u06CC\u06A9\u06BE\u06CC\u06BA", "\u0A38\u0A3F\u0A71\u0A16\u0A4B");
+        put("keywords", "Important words", "\u0627\u06C1\u0645 \u0627\u0644\u0641\u0627\u0638", "\u0A2E\u0A41\u0A71\u0A16 \u0A36\u0A2C\u0A26");
+        put("key_points", "Key points", "\u0627\u06C1\u0645 \u0646\u06A9\u0627\u062A", "\u0A2E\u0A41\u0A71\u0A16 \u0A28\u0A41\u0A15\u0A24\u0A47");
+        put("notes", "Notes", "\u0646\u0648\u0679\u0633", "\u0A28\u0A4B\u0A1F\u0A38");
+        put("quiz", "Quiz", "\u06A9\u0648\u0626\u0632", "\u0A15\u0A41\u0A07\u0A1C\u0A3C");
+        put("ask_hint", "Ask about this video\u2026", "\u0648\u06CC\u0688\u06CC\u0648 \u06A9\u06D2 \u0628\u0627\u0631\u06D2 \u0645\u06CC\u06BA \u0633\u0648\u0627\u0644 \u0644\u06A9\u06BE\u06CC\u06BA\u2026", "\u0A35\u0A40\u0A21\u0A40\u0A13 \u0A2C\u0A3E\u0A30\u0A47 \u0A38\u0A35\u0A3E\u0A32 \u0A32\u0A3F\u0A16\u0A4B\u2026");
+        put("ask_info", "Type a question. ASTG finds the moments of the video that answer it best.", "\u0633\u0648\u0627\u0644 \u0644\u06A9\u06BE\u06CC\u06BA\u06D4 \u0648\u06CC\u0688\u06CC\u0648 \u06A9\u06D2 \u0648\u06C1 \u0644\u0645\u062D\u06D2 \u0645\u0644\u06CC\u06BA \u06AF\u06D2 \u062C\u0648 \u062C\u0648\u0627\u0628 \u062F\u06CC\u062A\u06D2 \u06C1\u06CC\u06BA\u06D4", "\u0A38\u0A35\u0A3E\u0A32 \u0A32\u0A3F\u0A16\u0A4B\u0A5C \u0A35\u0A40\u0A21\u0A40\u0A13 \u0A26\u0A47 \u0A09\u0A39 \u0A2A\u0A32 \u0A2E\u0A3F\u0A32\u0A23\u0A17\u0A47 \u0A1C\u0A4B \u0A1C\u0A35\u0A3E\u0A2C \u0A26\u0A3F\u0A70\u0A26\u0A47 \u0A39\u0A28\u0A5C");
+        put("analyzing", "Understanding the video\u2026", "\u0648\u06CC\u0688\u06CC\u0648 \u0633\u0645\u062C\u06BE\u06CC \u062C\u0627 \u0631\u06C1\u06CC \u06C1\u06D2\u2026", "\u0A35\u0A40\u0A21\u0A40\u0A13 \u0A38\u0A2E\u0A1D\u0A40 \u0A1C\u0A3E \u0A30\u0A3F\u0A39\u0A3E \u0A39\u0A48\u2026");
+        put("no_transcript", "This video has no subtitles, so the AI cannot read it.", "\u0627\u0633 \u0648\u06CC\u0688\u06CC\u0648 \u06A9\u06D2 \u0633\u0628 \u0679\u0627\u0626\u0679\u0644\u0632 \u0646\u06C1\u06CC\u06BA \u06C1\u06CC\u06BA\u06D4", "\u0A07\u0A38 \u0A35\u0A40\u0A21\u0A40\u0A13 \u0A26\u0A47 \u0A38\u0A2C\u0A1F\u0A3E\u0A08\u0A1F\u0A32 \u0A28\u0A39\u0A40\u0A02 \u0A39\u0A28\u0A5C");
+        put("jump", "Play from here", "\u06CC\u06C1\u0627\u06BA \u0633\u06D2 \u0686\u0644\u0627\u0626\u06CC\u06BA", "\u0A07\u0A71\u0A25\u0A4B\u0A02 \u0A1A\u0A32\u0A3E\u0A13");
+        put("relevant", "Most relevant moments", "\u0633\u0628 \u0633\u06D2 \u0645\u062A\u0639\u0644\u0642\u06C1 \u0644\u0645\u062D\u06D2", "\u0A38\u0A2D \u0A24\u0A4B\u0A02 \u0A38\u0A70\u0A2C\u0A70\u0A27\u0A3F\u0A24 \u0A2A\u0A32");
+        put("nothing", "No matching part found in this video.", "\u0627\u0633 \u0648\u06CC\u0688\u06CC\u0648 \u0645\u06CC\u06BA \u06A9\u0648\u0626\u06CC \u0645\u062A\u0639\u0644\u0642\u06C1 \u062D\u0635\u06C1 \u0646\u06C1\u06CC\u06BA \u0645\u0644\u0627\u06D4", "\u0A07\u0A38 \u0A35\u0A40\u0A21\u0A40\u0A13 \u0A35\u0A3F\u0A71\u0A1A \u0A15\u0A4B\u0A08 \u0A38\u0A70\u0A2C\u0A70\u0A27\u0A3F\u0A24 \u0A39\u0A3F\u0A71\u0A38\u0A3E \u0A28\u0A39\u0A40\u0A02 \u0A2E\u0A3F\u0A32\u0A3F\u0A06\u0A5C");
+        put("score", "Score", "\u0627\u0633\u06A9\u0648\u0631", "\u0A38\u0A15\u0A4B\u0A30");
+        put("you", "You", "\u0622\u067E", "\u0A24\u0A41\u0A38\u0A40\u0A02");
+        put("about_ai", "On-device AI: it reads the subtitles on your phone. No cloud, no account.", "\u0622\u0646 \u0688\u06CC\u0648\u0627\u0626\u0633 \u0627\u06D2 \u0622\u0626\u06CC: \u0622\u067E \u06A9\u06D2 \u0641\u0648\u0646 \u067E\u0631 \u0633\u0628 \u0679\u0627\u0626\u0679\u0644\u0632 \u067E\u0691\u06BE\u062A\u0627 \u06C1\u06D2\u06D4", "\u0A06\u0A28-\u0A21\u0A3F\u0A35\u0A3E\u0A08\u0A38 \u0A0F \u0A06\u0A08: \u0A24\u0A41\u0A39\u0A3E\u0A21\u0A47 \u0A2B\u0A3C\u0A4B\u0A28 \u0A24\u0A47 \u0A38\u0A2C\u0A1F\u0A3E\u0A08\u0A1F\u0A32 \u0A2A\u0A5C\u0A4D\u0A39\u0A26\u0A3E \u0A39\u0A48\u0A5C");
+    }
+
+    private AiStrings() { }
+
+    private static void put(final String key, final String en, final String ur, final String pa) {
+        TEXT.put(key, new String[]{en, ur, pa});
+    }
+
+    public static String get(final String key, final String lang) {
+        final String[] t = TEXT.get(key);
+        if (t == null) {
+            return key;
+        }
+        return "ur".equals(lang) ? t[1] : "pa".equals(lang) ? t[2] : t[0];
+    }
+
+    public static String next(final String lang) {
+        return "en".equals(lang) ? "ur" : "ur".equals(lang) ? "pa" : "en";
+    }
+
+    public static String label(final String lang) {
+        return "ur".equals(lang) ? "\u0627\u0631\u062F\u0648" : "pa".equals(lang) ? "\u0A2A\u0A70\u0A1C\u0A3E\u0A2C\u0A40" : "EN";
+    }
+}

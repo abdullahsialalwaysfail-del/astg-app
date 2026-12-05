@@ -57,6 +57,12 @@
             android:theme="@style/Theme.ASTG" />
 
         <activity
+            android:name=".AiActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ASTG"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ChannelActivity"
             android:exported="false"
             android:theme="@style/Theme.ASTG" />

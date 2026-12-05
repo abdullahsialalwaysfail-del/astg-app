@@ -38,6 +38,15 @@ public final class AstgSettings {
         prefs(context).edit().putBoolean("auto_pip", value).apply();
     }
 
+    /** "en", "ur" or "pa": the language of the AI assistant labels. */
+    public static String aiLang(final Context context) {
+        return prefs(context).getString("ai_lang", "en");
+    }
+
+    public static void setAiLang(final Context context, final String lang) {
+        prefs(context).edit().putString("ai_lang", lang).apply();
+    }
+
     /** -1 = Auto, otherwise a height like 360, 480, 720, 1080. */
     public static int defaultQuality(final Context context) {
         return prefs(context).getInt("default_quality", -1);

@@ -20,8 +20,8 @@ configure<ApplicationExtension> {
         targetSdk {
             version = release(35)
         }
-        versionCode = 9
-        versionName = "2.2"
+        versionCode = 10
+        versionName = "3.0"
     }
 
     compileOptions {

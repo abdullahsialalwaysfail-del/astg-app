@@ -29,6 +29,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.appcompat.app.AppCompatActivity;
@@ -113,6 +115,7 @@ public class PlayerActivity extends AppCompatActivity {
     private MaterialButton btnNext;
     private MaterialButton btnPip;
     private MaterialButton btnSleep;
+    private MaterialButton btnAi;
     private VideoAdapter relatedAdapter;
     private CommentAdapter commentAdapter;
 
@@ -214,6 +217,7 @@ public class PlayerActivity extends AppCompatActivity {
         btnNext = findViewById(R.id.btnNext);
         btnPip = findViewById(R.id.btnPip);
         btnSleep = findViewById(R.id.btnSleep);
+        btnAi = findViewById(R.id.btnAi);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
             bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -271,6 +275,7 @@ public class PlayerActivity extends AppCompatActivity {
         btnNext.setOnClickListener(v -> playNext());
         btnPip.setOnClickListener(v -> enterPip());
         btnSleep.setOnClickListener(v -> showSleepDialog());
+        btnAi.setOnClickListener(v -> openAi());
         findViewById(R.id.channelRow).setOnClickListener(v -> openChannel());
         descriptionView.setMovementMethod(LinkMovementMethod.getInstance());
         descriptionView.setOnClickListener(v -> {
@@ -674,6 +679,28 @@ public class PlayerActivity extends AppCompatActivity {
         btnNext.setEnabled(enabled);
         btnPip.setEnabled(enabled);
         btnSleep.setEnabled(enabled);
+        btnAi.setEnabled(enabled);
+    }
+
+    /** Jumps to a moment chosen in the AI screen. */
+    private final ActivityResultLauncher<Intent> aiLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    final long ms = result.getData().getLongExtra(AiActivity.EXTRA_SEEK_MS, -1);
+                    if (ms >= 0 && player != null) {
+                        player.seekTo(ms);
+                        player.play();
+                    }
+                }
+            });
+
+    private void openAi() {
+        if (entry == null) {
+            return;
+        }
+        aiLauncher.launch(new Intent(this, AiActivity.class)
+                .putExtra(AiActivity.EXTRA_URL, entry.url)
+                .putExtra(AiActivity.EXTRA_TITLE, entry.title));
     }
 
     private void playNext() {

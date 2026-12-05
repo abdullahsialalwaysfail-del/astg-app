@@ -1,3 +1,16 @@
+# ASTG 3.0 - AI Video Brain
+
+New
+- AI button on every video: Summary, Chapters, Ask the video, Learn (notes and quiz)
+- Works on your phone from the video's subtitles: no cloud, no account, no paid API
+- Assistant labels in English, Urdu and Punjabi; understands Urdu and Punjabi subtitles
+- Tap any AI result to jump the video to that moment
+- AI engine tested with 45 automatic tests (English, Urdu, Punjabi, VTT, SRT, TTML, YouTube xml)
+
+Limits
+- The AI needs subtitles (hand-made or automatic). Videos without subtitles cannot be analysed
+- It is statistical and extractive (TF-IDF, BM25), not a generative chat model
+
 # ASTG 2.2
 
 Fixed (2.2)
