@@ -1,14 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Base.Theme.ASTG" parent="Theme.Material3.Dark.NoActionBar">
+        <!-- Material 3 colour scheme (dark, blue) -->
         <item name="colorPrimary">@color/astg_blue</item>
         <item name="colorOnPrimary">#00213D</item>
         <item name="colorPrimaryContainer">@color/astg_blue_dark</item>
+        <item name="colorOnPrimaryContainer">#D6E8FF</item>
+        <item name="colorSecondary">#9FB4CC</item>
+        <item name="colorOnSecondary">#0B1F33</item>
+        <item name="colorSecondaryContainer">#1F3248</item>
+        <item name="colorOnSecondaryContainer">#D2E4FA</item>
+        <item name="colorTertiary">#7FD6C2</item>
+        <item name="colorOnTertiary">#00382E</item>
         <item name="colorSurface">@color/astg_surface</item>
+        <item name="colorOnSurface">#E6E8EC</item>
+        <item name="colorSurfaceVariant">#23262B</item>
+        <item name="colorOnSurfaceVariant">#B6BAC2</item>
+        <item name="colorOutline">#4A4F58</item>
         <item name="android:colorBackground">#000000</item>
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+
+        <!-- rounder Material shapes and smooth screen changes -->
+        <item name="shapeAppearanceSmallComponent">@style/ASTG.Shape.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ASTG.Shape.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ASTG.Shape.Large</item>
+        <item name="android:windowAnimationStyle">@style/ASTG.WindowAnim</item>
     </style>
 
     <style name="Theme.ASTG" parent="Base.Theme.ASTG" />
@@ -16,6 +34,28 @@
     <style name="Theme.ASTG.Player" parent="Base.Theme.ASTG">
         <item name="android:windowBackground">#000000</item>
         <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <style name="ASTG.WindowAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_exit</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_enter</item>
+    </style>
+
+    <style name="ASTG.Shape.Small" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="ASTG.Shape.Medium" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <style name="ASTG.Shape.Large" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">28dp</item>
     </style>
 
     <style name="ASTG.Shape.Round16" parent="">

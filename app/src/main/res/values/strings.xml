@@ -88,4 +88,11 @@
     <string name="license_hint">ASTG is free software under the GPLv3</string>
     <string name="resumed_at">Continuing from %1$s</string>
     <string name="ai_button">AI</string>
+    <string name="setting_dynamic">Material You colours</string>
+    <string name="setting_dynamic_hint">Use your phone\u2019s colours (Android 12 or newer). Restart the app after changing.</string>
+    <string name="restart_needed">Restart ASTG to apply the colours</string>
+    <string name="shorts">Shorts</string>
+    <string name="for_you">For you</string>
+    <string name="shorts_empty">No shorts found right now. Pull back and try again later.</string>
+    <string name="shorts_saved">Saved to your library</string>
 </resources>

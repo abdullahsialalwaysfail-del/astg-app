@@ -51,6 +51,9 @@ public class AiActivity extends AppCompatActivity {
     private int tab = R.id.tabSummary;
     private int score;
     private int answered;
+    private boolean working;
+    private String source = "";
+    private boolean fromDescription;
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
@@ -101,21 +104,41 @@ public class AiActivity extends AppCompatActivity {
         findViewById(R.id.askSend).setOnClickListener(v -> sendQuestion());
 
         applyLabels();
+        loading.setOnClickListener(v -> {
+            if (brain == null && !working) {
+                startLoad();
+            }
+        });
+        startLoad();
+    }
+
+    /** Reads the video's text and builds the AI index (can be retried by tapping the message). */
+    private void startLoad() {
+        working = true;
+        findViewById(R.id.aiProgress).setVisibility(View.VISIBLE);
+        loading.setVisibility(View.VISIBLE);
         status.setText(AiStrings.get("analyzing", lang));
         io.execute(() -> {
             try {
                 final StreamInfo info = Engine.load(getIntent().getStringExtra(EXTRA_URL));
-                final List<Cue> cues = TranscriptRepository.load(this, info);
-                final VideoBrain built = new VideoBrain(cues);
+                final TranscriptRepository.Result found = TranscriptRepository.load(this, info);
+                final VideoBrain built = new VideoBrain(found.cues);
                 ui.post(() -> {
+                    working = false;
                     brain = built;
+                    source = found.source;
+                    fromDescription = found.fromDescription;
                     loading.setVisibility(View.GONE);
                     render();
                 });
             } catch (final Exception e) {
-                ui.post(() -> showMessage(e instanceof TranscriptRepository.NoTranscriptException
-                        ? AiStrings.get("no_transcript", lang)
-                        : getString(R.string.error_prefix, String.valueOf(e.getMessage()))));
+                ui.post(() -> {
+                    working = false;
+                    showMessage((e instanceof TranscriptRepository.NoTranscriptException
+                            ? AiStrings.get("no_transcript", lang)
+                            : getString(R.string.error_prefix, String.valueOf(e.getMessage())))
+                            + "\n\n" + AiStrings.get("retry", lang));
+                });
             }
         });
     }
@@ -157,6 +180,8 @@ public class AiActivity extends AppCompatActivity {
     }
 
     private void renderSummary() {
+        addCard("", AiStrings.get("source", lang) + ": " + source,
+                fromDescription ? AiStrings.get("source_description", lang) : "", -1, null);
         final List<String> keywords = brain.keywords(8);
         if (!keywords.isEmpty()) {
             addCard("", AiStrings.get("keywords", lang), String.join(" \u2022 ", keywords), -1, null);

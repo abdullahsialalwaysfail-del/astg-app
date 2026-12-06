@@ -57,6 +57,12 @@
             android:theme="@style/Theme.ASTG" />
 
         <activity
+            android:name=".ShortsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.ASTG" />
+
+        <activity
             android:name=".AiActivity"
             android:exported="false"
             android:theme="@style/Theme.ASTG"

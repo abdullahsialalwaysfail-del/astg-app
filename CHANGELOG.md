@@ -1,3 +1,16 @@
+# ASTG 3.1
+
+New
+- Shorts: a full-screen vertical swipe feed (Shorts chip on Home), save, share, mute, tap to pause
+- For you: videos picked from what you watched, saved and subscribed to (all on your phone)
+- Material 3 look: new colour scheme, rounder shapes, smooth screen and list animations
+- Material You option in Settings (use your phone's colours, Android 12+)
+
+Improved (AI)
+- Tries several subtitle tracks, reads one more subtitle format (json3)
+- When a video has no subtitles it uses the title and the description chapters
+- Shows what the AI used, and tap-to-retry when something fails
+
 # ASTG 3.0 - AI Video Brain
 
 New

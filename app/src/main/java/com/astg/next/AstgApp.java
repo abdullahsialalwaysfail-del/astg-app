@@ -11,6 +11,9 @@ public class AstgApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        if (AstgSettings.dynamicColors(this)) {
+            com.google.android.material.color.DynamicColors.applyToActivitiesIfAvailable(this);
+        }
         NewPipe.init(AstgDownloader.getInstance(), Localization.DEFAULT, ContentCountry.DEFAULT);
     }
 }

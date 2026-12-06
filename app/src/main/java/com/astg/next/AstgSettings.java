@@ -38,6 +38,15 @@ public final class AstgSettings {
         prefs(context).edit().putBoolean("auto_pip", value).apply();
     }
 
+    /** Use the phone's wallpaper colours (Material You, Android 12+). Needs a restart. */
+    public static boolean dynamicColors(final Context context) {
+        return prefs(context).getBoolean("dynamic_colors", false);
+    }
+
+    public static void setDynamicColors(final Context context, final boolean value) {
+        prefs(context).edit().putBoolean("dynamic_colors", value).apply();
+    }
+
     /** "en", "ur" or "pa": the language of the AI assistant labels. */
     public static String aiLang(final Context context) {
         return prefs(context).getString("ai_lang", "en");

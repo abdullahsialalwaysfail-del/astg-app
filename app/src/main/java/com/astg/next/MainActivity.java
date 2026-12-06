@@ -52,6 +52,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int TAB_SETTINGS = 4;
     private static final int REQ_NOTIFICATIONS = 11;
     private static final long FRESH_MS = 5 * 60 * 1000L;
+    private static final String FOR_YOU = "foryou";
     private static final String RELEASES_URL =
             "https://github.com/abdullahsialalwaysfail-del/astg-app/releases";
 
@@ -366,6 +367,21 @@ public class MainActivity extends AppCompatActivity {
     private void buildChips() {
         buildingChips = true;
         chipGroup.removeAllViews();
+
+        final Chip shortsChip = (Chip) getLayoutInflater()
+                .inflate(R.layout.item_chip, chipGroup, false);
+        shortsChip.setCheckable(false);
+        shortsChip.setText(R.string.shorts);
+        shortsChip.setOnClickListener(v -> startActivity(new Intent(this, ShortsActivity.class)));
+        chipGroup.addView(shortsChip);
+
+        final Chip forYouChip = (Chip) getLayoutInflater()
+                .inflate(R.layout.item_chip, chipGroup, false);
+        forYouChip.setId(View.generateViewId());
+        forYouChip.setTag(FOR_YOU);
+        forYouChip.setText(R.string.for_you);
+        chipGroup.addView(forYouChip);
+
         for (final String id : kioskIds) {
             final Chip chip = (Chip) getLayoutInflater()
                     .inflate(R.layout.item_chip, chipGroup, false);
@@ -407,7 +423,9 @@ public class MainActivity extends AppCompatActivity {
         final int token = ++loadToken;
         io.execute(() -> {
             try {
-                final Engine.Paged result = Engine.kioskPaged(id);
+                final Engine.Paged result = FOR_YOU.equals(id)
+                        ? new Engine.Paged(Recommendations.load(MainActivity.this), null)
+                        : Engine.kioskPaged(id);
                 ListCache.put(MainActivity.this, key, result.items);
                 if (kioskIds != null && id.equals(kioskIds.get(0))) {
                     ListCache.put(MainActivity.this, "kiosk_default", result.items);
@@ -596,6 +614,12 @@ public class MainActivity extends AppCompatActivity {
         final MaterialSwitch pipSwitch = findViewById(R.id.swPip);
         final TextView quality = findViewById(R.id.tvQuality);
 
+        final MaterialSwitch dynamic = findViewById(R.id.swDynamic);
+        dynamic.setChecked(AstgSettings.dynamicColors(this));
+        dynamic.setOnCheckedChangeListener((b, on) -> {
+            AstgSettings.setDynamicColors(this, on);
+            Toast.makeText(this, R.string.restart_needed, Toast.LENGTH_LONG).show();
+        });
         autoplay.setChecked(AstgSettings.autoplay(this));
         dataSaver.setChecked(AstgSettings.dataSaver(this));
         pipSwitch.setChecked(AstgSettings.autoPip(this));
@@ -657,6 +681,11 @@ public class MainActivity extends AppCompatActivity {
         adapter.setItems(items);
         if (scrollTop) {
             list.scrollToPosition(0);
+            if (!items.isEmpty()) {
+                list.setLayoutAnimation(android.view.animation.AnimationUtils
+                        .loadLayoutAnimation(this, R.anim.layout_slide_up));
+                list.scheduleLayoutAnimation();
+            }
         }
         if (items.isEmpty()) {
             message.setText(emptyText);

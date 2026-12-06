@@ -171,6 +171,40 @@ public final class Engine {
         return new Paged(entries(info.getRelatedItems()), pager);
     }
 
+    // ---------- shorts ----------
+
+    private static List<VideoEntry> onlyShorts(final List<VideoEntry> in) {
+        final List<VideoEntry> out = new ArrayList<>();
+        for (final VideoEntry e : in) {
+            if (!e.live && e.durationSec > 0 && e.durationSec <= 75) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** Short videos (up to 75 seconds): search results filtered by length. */
+    public static Paged shortsPaged(final String query) throws Exception {
+        final Paged first = searchPaged(query);
+        final Pager inner = first.pager;
+        final Pager pager = new Pager() {
+            @Override
+            public boolean hasMore() {
+                return inner.hasMore();
+            }
+
+            @Override
+            public List<VideoEntry> loadMore() throws Exception {
+                List<VideoEntry> out = new ArrayList<>();
+                for (int i = 0; i < 3 && inner.hasMore() && out.isEmpty(); i++) {
+                    out = onlyShorts(inner.loadMore());
+                }
+                return out;
+            }
+        };
+        return new Paged(onlyShorts(first.items), pager);
+    }
+
     // ---------- one video ----------
 
     private static final long INFO_TTL = 10 * 60 * 1000L;

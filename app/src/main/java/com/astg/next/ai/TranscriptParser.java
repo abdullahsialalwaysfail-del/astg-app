@@ -24,7 +24,9 @@ public final class TranscriptParser {
         }
         final String lower = raw.length() > 600 ? raw.substring(0, 600).toLowerCase() : raw.toLowerCase();
         final List<Cue> cues;
-        if (lower.contains("<tt") || lower.contains("<transcript") || lower.contains("<timedtext")
+        if (raw.trim().startsWith("{") && raw.contains("\"events\"")) {
+            cues = parseJson3(raw);
+        } else if (lower.contains("<tt") || lower.contains("<transcript") || lower.contains("<timedtext")
                 || (lower.contains("<p ") && !lower.contains("-->"))
                 || lower.contains("<text ")) {
             cues = parseXml(raw);
@@ -107,6 +109,61 @@ public final class TranscriptParser {
             }
         }
         return out;
+    }
+
+    // ---------- YouTube json3 ----------
+
+    private static List<Cue> parseJson3(final String raw) {
+        final List<Cue> out = new ArrayList<>();
+        final Matcher ev = Pattern.compile("\"tStartMs\"\\s*:\\s*(\\d+)(.*?)(?=\"tStartMs\"|$)",
+                Pattern.DOTALL).matcher(raw);
+        final Pattern dur = Pattern.compile("\"dDurationMs\"\\s*:\\s*(\\d+)");
+        final Pattern utf = Pattern.compile("\"utf8\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        while (ev.find()) {
+            final long start = parseLongSafe(ev.group(1));
+            final String rest = ev.group(2);
+            final Matcher d = dur.matcher(rest);
+            final long length = d.find() ? parseLongSafe(d.group(1)) : 2000;
+            final Matcher u = utf.matcher(rest);
+            final StringBuilder text = new StringBuilder();
+            while (u.find()) {
+                text.append(unescapeJson(u.group(1)));
+            }
+            addCue(out, start, start + length, text.toString());
+        }
+        return out;
+    }
+
+    private static String unescapeJson(final String s) {
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            final char c = s.charAt(i);
+            if (c != '\\' || i + 1 >= s.length()) {
+                sb.append(c);
+                continue;
+            }
+            final char n = s.charAt(++i);
+            switch (n) {
+                case 'n':
+                case 't':
+                case 'r':
+                    sb.append(' ');
+                    break;
+                case 'u':
+                    if (i + 4 < s.length()) {
+                        try {
+                            sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
+                            i += 4;
+                        } catch (final NumberFormatException e) {
+                            sb.append('u');
+                        }
+                    }
+                    break;
+                default:
+                    sb.append(n);
+            }
+        }
+        return sb.toString();
     }
 
     private static String attr(final String attrs, final String name) {
